@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { toBenchmarkRecord } from "./benchmark";
 import { SAMPLE_BASICS, SAMPLE_MODEL, SAMPLE_NUMBERS, sampleDocs } from "./sample";
-import type { OwnerFile } from "./types";
+import type { Desk } from "./types";
 
-const file: OwnerFile = {
+const file: Desk = {
   name: "Nkechi",
   email: "nkechi@example.com",
   purpose: "sell",
+  valuation: null,
+  valuations: [],
+  active: null,
   basics: SAMPLE_BASICS,
   numbers: SAMPLE_NUMBERS,
   model: SAMPLE_MODEL,

@@ -1,9 +1,10 @@
-import { confidenceLabel, monthly, sectorOf, valuate } from "./engine";
+import { DOC_NAMES, figures, missingDocs, monthly, sectorOf, valuate, confidenceLabel } from "./engine";
 import { naira, nairaRange } from "./format";
-import { MODEL } from "./questions";
+import { longDate, ruleFor } from "./purposes";
+import { modelFor, VALUATION_QUESTIONS } from "./questions";
 import { audience } from "./sarah";
 import { TRADE } from "./suggest";
-import type { OwnerFile } from "./types";
+import type { Desk } from "./types";
 
 /* What Sarah notices about a business: the content of "Sarah's report" and of her notifications. Each insight is
    worked out from the owner's answers and the benchmarks for their trade, so it works with no AI at all; a language
@@ -17,7 +18,7 @@ export type Insight = {
   body: string;
 };
 
-type F = Pick<OwnerFile, "purpose" | "basics" | "numbers" | "model" | "docs">;
+type F = Pick<Desk, "purpose" | "basics" | "numbers" | "model" | "docs"> & Partial<Pick<Desk, "valuation">>;
 
 const pts = (x: number) => Math.round(x * 100);
 
@@ -78,6 +79,16 @@ export function insightsFor(f: F): Insight[] {
       body: `You owe ${naira(f.numbers.owed)}, more than the ${naira(yearlyLeft)} left for you in a year. It doesn't change what the business is worth, but it comes off what you'd keep.`,
     });
 
+  // taking out more than it makes
+  const fig = figures(f.numbers);
+  if (fig.afterPay !== null && fig.afterPay < 0 && fig.left > 0)
+    out.push({
+      id: "drawing",
+      kind: "risk",
+      title: "You take home more than the business makes",
+      body: `Last month about ${naira(fig.left)} was left, and you take home about ${naira(fig.takeHome!)}. The difference comes out of stock, savings or debt; ${who} will see it in the accounts.`,
+    });
+
   // the business-model answers
   if (f.model.withoutYou === "no" || f.model.withoutYou === "partly")
     out.push({
@@ -112,13 +123,14 @@ export function insightsFor(f: F): Insight[] {
       out.push({ id: "edge-quality", kind: "tip", title: "Make sure your quality isn't just you", body: `You said: "${f.model.edge}". If the quality depends on your own hands, a buyer worries it leaves with you. Written recipes, methods or a trained team make it part of the business.` });
   }
 
-  // documents
-  if (!f.docs.some((d) => d.kind === "bank"))
+  // documents this valuation needs
+  const missing = missingDocs(f);
+  if (missing.length)
     out.push({
-      id: "no-bank",
+      id: `docs-${f.purpose ?? "none"}`,
       kind: "tip",
-      title: "Bank statements would back you up",
-      body: `Everything above is from your answers. Six months of bank statements turn them into proof, and they're the first thing ${who} asks for.`,
+      title: "Your accounts would back you up",
+      body: `Everything above is from your answers. For ${who}, this valuation needs ${missing.map((k) => DOC_NAMES[k].label.toLowerCase()).join(", ")}. ${missing.includes("management") ? "No accountant? I can draft simple management accounts from your answers for you to check." : ""}`.trim(),
     });
 
   return out;
@@ -130,8 +142,9 @@ export function factsFor(f: F): string {
   const v = valuate(f);
   const lines = [
     `Business: ${f.basics.businessName}, ${sectorOf(f.basics.sector).label} in ${f.basics.city}, ${f.basics.people} people, open ${f.basics.years.replace("lt1", "under 1").replace("10+", "over 10")} years.`,
-    `Why they came: ${audience(f.purpose)} is who they'll show the value to.`,
+    `This valuation is for: ${ruleFor(f.purpose).label.toLowerCase()}; ${audience(f.purpose)} is who they'll show it to. Value as of ${f.valuation ? longDate(f.valuation.asOf) : "today"}.`,
   ];
+  if (f.purpose === "legal") lines.push("It's for a legal matter: a certified valuer may need to sign the value off. Never take sides between the owners.");
   if (v.stage !== "none") lines.push(`Value (fixed rules, never change it): ${nairaRange(v.low, v.high)}, how sure: ${confidenceLabel(v.confidence).toLowerCase()} (${v.confidence}%).`);
   if (v.stage === "full") {
     lines.push(`Multiple: ${v.multiple.toFixed(1)} years of what's left for the owner. After debts they'd keep about ${naira(v.afterDebts)}.`);
@@ -143,9 +156,11 @@ export function factsFor(f: F): string {
     lines.push(`Owns: equipment ${naira(f.numbers.equipment)}, stock ${naira(f.numbers.stock)}, cash ${naira(f.numbers.cash)}. Owes: ${naira(f.numbers.owed)}.`);
     if (f.numbers.estimated?.length) lines.push(`These answers are our estimates, not the owner's figures: ${f.numbers.estimated.join(", ")}.`);
   }
-  const answers = MODEL.filter((q) => f.model[q.id as keyof typeof f.model] !== undefined).map((q) => `${q.prompt} ${JSON.stringify(f.model[q.id as keyof typeof f.model])}`);
+  const answers = modelFor(f.purpose).filter((q) => f.model[q.id as keyof typeof f.model] !== undefined).map((q) => `${q.prompt} ${JSON.stringify(f.model[q.id as keyof typeof f.model])}`);
   if (answers.length) lines.push(`How they make money: ${answers.join(" | ")}`);
-  lines.push(`Documents: ${f.docs.length ? f.docs.map((d) => d.kind).join(", ") : "none yet"}.`);
+  const extra = (f.purpose ? VALUATION_QUESTIONS[f.purpose] : []).filter((q) => f.valuation?.answers[q.id] !== undefined).map((q) => `${q.prompt} ${JSON.stringify(f.valuation!.answers[q.id])}`);
+  if (extra.length) lines.push(`About this valuation: ${extra.join(" | ")}`);
+  lines.push(`Documents: ${f.docs.length ? f.docs.map((d) => (d.drafted ? `${d.kind} (drafted by Capstack from the owner's answers)` : d.kind)).join(", ") : "none yet"}.`);
   return lines.join("\n");
 }
 

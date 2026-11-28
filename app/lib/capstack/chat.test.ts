@@ -1,10 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { greeting, sarahReply } from "./chat";
-import { SAMPLE_BASICS, SAMPLE_MODEL, SAMPLE_NUMBERS, sampleDocs } from "./sample";
+import { SAMPLE_ANSWERS, SAMPLE_BASICS, SAMPLE_MODEL, SAMPLE_NUMBERS, sampleDocs } from "./sample";
 import { chapters, nextStep } from "./sarah";
 
 const empty = { name: "Nkechi", purpose: "sell" as const, basics: null, numbers: null, model: {}, docs: [] };
-const full = { ...empty, basics: SAMPLE_BASICS, numbers: SAMPLE_NUMBERS, model: SAMPLE_MODEL, docs: sampleDocs("2026-11-27T00:00:00Z") };
+const full = {
+  ...empty,
+  basics: SAMPLE_BASICS,
+  numbers: SAMPLE_NUMBERS,
+  model: SAMPLE_MODEL,
+  docs: sampleDocs("2026-11-27T00:00:00Z"),
+  valuation: { id: "v", purpose: "sell" as const, asOf: "2026-11-27", answers: SAMPLE_ANSWERS.sell, createdAt: "", updatedAt: "" },
+};
 
 describe("Sarah's chat", () => {
   test("opens with the next step", () => {
@@ -23,6 +30,16 @@ describe("Sarah's chat", () => {
   test("says what's holding the value back", () => {
     const r = sarahReply("How can I raise my value?", { ...full, model: { ...SAMPLE_MODEL, withoutYou: "no" } });
     expect(r.text.toLowerCase()).toContain("depends on you");
+  });
+
+  test("explains the finance words without asking the owner to know them", () => {
+    expect(sarahReply("what is gross profit?", full).text).toContain("what's left after paying for what you sold");
+  });
+
+  test("asks for the documents this valuation needs", () => {
+    const r = sarahReply("which documents?", { ...full, docs: [] });
+    expect(r.text).toContain("audited accounts");
+    expect(r.action?.href).toBe("/app/documents?kind=audited");
   });
 
   test("owns up to what it can't answer", () => {

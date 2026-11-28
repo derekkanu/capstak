@@ -1,11 +1,25 @@
 import { SECTORS, type Step } from "../quickEstimate";
-import { MODEL_KEYS, type Basics, type Model, type Numbers, type OwnerFile, type SalesBand, type YearsBand } from "./types";
+import { checkup } from "./checkup";
+import { naira } from "./format";
+import { modelKeysFor, ruleFor } from "./purposes";
+import type { AccountsKind, Basics, Doc, Model, Numbers, Party, Purpose, SalesBand, ValuationFile, YearsBand } from "./types";
+
+/** what the engine reads: the business facts, plus the open valuation (its purpose and answers) when there is one */
+export type Facts = {
+  purpose?: Purpose | null;
+  valuation?: ValuationFile | null;
+  basics: Basics | null;
+  numbers: Numbers | null;
+  model: Model;
+  docs: Doc[];
+};
 
 /**
  * The full valuation. The AI (later) only gathers and explains; this file sets the value, with fixed rules, so the
  * same answers always give the same result and every step can be shown.
  *
- * Three methods, each run only when it has enough to stand on, blended by weight:
+ * Three methods, each run only when it has enough to stand on, blended by weights set by what the valuation is
+ * for (purposes.ts: a lender leans on what it owns and earns, an investor on what it will earn):
  *
  * 1. Comparison (market), the backbone, always runs. What's left for the owner a year (seller's discretionary
  *    earnings: profit before paying themselves) × the multiple buyers pay in the trade. The trade multiples are the
@@ -17,7 +31,7 @@ import { MODEL_KEYS, type Basics, type Model, type Numbers, type OwnerFile, type
  *    to run it (a buyer has to replace the owner) are capitalised: value = E × (1 + g) / (d − g). The discount rate
  *    d is built up: the naira bond yield (~16.5%, Nov 2026) less Nigeria's default spread (5.5%), plus Nigeria's
  *    equity risk premium (12.6%), plus a small-business premium (12%), plus a specific-risk premium (0–10%) from
- *    the answers: about 36–46%, so buyers get their money back in roughly 2–4 years. g is a cautious 10% a year in Naira, well under inflation,
+ *    the "How you make money" check-up (checkup.ts): about 36–46%, so buyers get their money back in roughly 2–4 years. g is a cautious 10% a year in Naira, well under inflation,
  *    so real growth isn't assumed. Like comparison, it's held under the trade's share of a year's sales.
  *
  * 3. Assets, the floor, runs once the numbers are in. What the equipment would sell for plus stock at 80% (a buyer
@@ -91,6 +105,63 @@ export const isEstimated = (n: Numbers, id: string) => !!n.estimated?.includes(i
  *  given (no growth evidence, no income method) */
 export const known = (n: Numbers): Numbers => (isEstimated(n, "lastYearSales") ? { ...n, lastYearSales: null } : n);
 
+// ---------- ask, then calculate: the finance figures, worked out from what the owner knows ----------
+
+/** last month's costs from the parts an owner knows: everything that went out, and the part that stays the same
+ *  in a slow month (rent and wages). When the owner chose their own "what was left", costs are what makes it add up. */
+export function costsFromParts(p: { months: number[]; stockBought?: number; rent?: number; wages?: number; otherCosts?: number; ownLeft?: number }) {
+  const rent = Math.max(0, p.rent ?? 0);
+  const wages = Math.max(0, p.wages ?? 0);
+  const sum = Math.max(0, p.stockBought ?? 0) + rent + wages + Math.max(0, p.otherCosts ?? 0);
+  const lastSales = p.months[p.months.length - 1] || 0;
+  const lastMonthCosts = typeof p.ownLeft === "number" ? Math.max(0, lastSales - p.ownLeft) : sum;
+  return { lastMonthCosts, fixedCosts: Math.min(rent + wages, lastMonthCosts) };
+}
+
+export type FigureKey = "sales" | "costOfSales" | "grossProfit" | "grossMargin" | "running" | "left" | "netMargin" | "takeHome" | "afterPay";
+
+/** each calculated figure's plain name, what accountants call it, and a one-line "What's this?" */
+export const FIGURES: Record<FigureKey, { label: string; term: string | null; what: string; share?: boolean }> = {
+  sales: { label: "What came in", term: "sales, or revenue", what: "All the money customers paid you last month, before any costs." },
+  costOfSales: { label: "What you paid for what you sold", term: "cost of sales", what: "The stock, ingredients or materials that went into what you sold." },
+  grossProfit: { label: "Left after paying for what you sold", term: "gross profit", what: "What came in, minus what you paid for the things you sold. Rent, wages and bills come out of this." },
+  grossMargin: { label: "Of every ₦100, left after paying for what you sold", term: "gross margin", what: "Gross profit as a share of sales. It shows how much your prices are above what things cost you.", share: true },
+  running: { label: "Rent, wages and everything else", term: "running costs, or overheads", what: "What it costs to keep the doors open, whatever you sell." },
+  left: { label: "What's left for you, before you pay yourself", term: "net profit (here, before the owner's pay)", what: "What came in, minus everything the business spent. It's what a new owner would take home, so it's what buyers pay for." },
+  netMargin: { label: "Of every ₦100, what's left for you", term: "net margin", what: "What's left for you as a share of sales.", share: true },
+  takeHome: { label: "What you take home", term: "owner's drawings", what: "What you take out of the business for yourself in a normal month." },
+  afterPay: { label: "Left after you pay yourself", term: "retained profit", what: "What stays in the business once you've taken your share. If it's below zero, you're taking out more than it makes." },
+};
+
+/** last month, in the figures accountants use, worked out from the owner's answers. null where we can't tell. */
+export type Figures = Record<Exclude<FigureKey, "sales" | "left">, number | null> & { sales: number; left: number };
+
+export function figures(n: Numbers): Figures {
+  const sales = Math.max(0, n.months[n.months.length - 1] || 0);
+  const costOfSales = typeof n.stockBought === "number" ? n.stockBought : null;
+  const grossProfit = costOfSales === null ? null : sales - costOfSales;
+  const left = sales - n.lastMonthCosts;
+  const running = costOfSales === null ? null : n.lastMonthCosts - costOfSales;
+  const takeHome = typeof n.takeHome === "number" ? n.takeHome : null;
+  return {
+    sales,
+    costOfSales,
+    grossProfit,
+    grossMargin: grossProfit === null || sales <= 0 ? null : grossProfit / sales,
+    running,
+    left,
+    netMargin: sales > 0 ? left / sales : null,
+    takeHome,
+    afterPay: takeHome === null ? null : left - takeHome,
+  };
+}
+
+/** when the owner's own "what was left" is far enough from our sums to ask which is right (over 20%, and ₦50k) */
+export function differsNotably(ours: number, theirs: number) {
+  const gap = Math.abs(ours - theirs);
+  return gap >= 50_000 && gap > Math.max(Math.abs(ours), Math.abs(theirs)) * 0.2;
+}
+
 // ---------- monthly picture ----------
 
 /** sales, costs and what's left for each of the last six months. Costs are rebuilt from last month's: the fixed
@@ -157,19 +228,50 @@ export type Valuation =
       reasons: Step[];
       methods: Method[];
       discountRate: number | null;
+      specificRisk: number;
       afterDebts: number;
       trend: Trend;
     };
 
-export function modelAnswered(m: Model) {
-  return MODEL_KEYS.filter((k) => {
+/** how many of the check-up questions this valuation asks have been answered */
+export function modelAnswered(m: Model, purpose?: Purpose | null) {
+  return modelKeysFor(purpose).filter((k) => {
     const v = m[k];
     return Array.isArray(v) ? v.length > 0 : v !== undefined && v !== "";
   }).length;
 }
 
+export const modelTotal = (purpose?: Purpose | null) => modelKeysFor(purpose).length;
+
+/** what each accounting document adds to how sure we are. Audited accounts most (an accountant has checked them);
+ *  management accounts Capstack drafted from the owner's answers count for half of ones an accountant prepared. */
+export const ACCOUNTS_POINTS: Record<AccountsKind, number> = { audited: 9, management: 6, trial: 3, ledger: 2, chart: 1 };
+const SUPPORTING_MAX = 3;
+
+export const isAccounts = (k: Doc["kind"]): k is AccountsKind => k in ACCOUNTS_POINTS;
+
+/** the best of each accounting document on file: an accountant's beats one we drafted */
+export function accountsOnFile(docs: Doc[]): Partial<Record<AccountsKind, "drafted" | "real">> {
+  const out: Partial<Record<AccountsKind, "drafted" | "real">> = {};
+  for (const d of docs) if (isAccounts(d.kind)) out[d.kind] = out[d.kind] === "real" || !d.drafted ? "real" : "drafted";
+  return out;
+}
+
+/** the accounting documents this valuation needs that aren't on file yet (drafted management accounts count) */
+export function missingDocs(f: Pick<Facts, "purpose" | "docs">): AccountsKind[] {
+  const have = accountsOnFile(f.docs);
+  return ruleFor(f.purpose).required.filter((k) => !have[k]);
+}
+
+function docsScore(docs: Doc[]) {
+  const have = accountsOnFile(docs);
+  let s = 0;
+  for (const [k, how] of Object.entries(have) as [AccountsKind, "drafted" | "real"][]) s += how === "drafted" ? Math.round(ACCOUNTS_POINTS[k] / 2) : ACCOUNTS_POINTS[k];
+  return s + Math.min(SUPPORTING_MAX, docs.filter((d) => !isAccounts(d.kind)).length);
+}
+
 /** what's been given and backed up, out of 100 */
-export function confidenceOf(f: Pick<OwnerFile, "basics" | "numbers" | "model" | "docs">) {
+export function confidenceOf(f: Facts) {
   let s = 0;
   if (f.basics) s += 20;
   if (f.numbers) {
@@ -178,18 +280,24 @@ export function confidenceOf(f: Pick<OwnerFile, "basics" | "numbers" | "model" |
     // our estimates fill a gap, but we haven't learned anything: they don't count as the owner's own figures
     if (isEstimated(n, "lastMonthCosts")) s -= 6;
     if (isEstimated(n, "fixedCosts")) s -= 6;
+    if (isEstimated(n, "stockBought")) s -= 6;
     if (isEstimated(n, "stock")) s -= 2;
     if (n.records === "bank") s += 10;
     else if (n.records === "some") s += 5;
     if (n.lastYearSales) s += 8;
   }
-  s += Math.round((modelAnswered(f.model) / MODEL_KEYS.length) * 15);
-  if (f.docs.some((d) => d.kind === "bank")) s += 15;
-  const others = f.docs.filter((d) => d.kind !== "bank").length;
-  if (others >= 3) s += 7;
-  else if (others > 0) s += 4;
+  s += Math.round((modelAnswered(f.model, f.purpose) / modelTotal(f.purpose)) * 15);
+  s += docsScore(f.docs);
   return Math.min(100, s);
 }
+
+export const DOC_NAMES: Record<AccountsKind, { label: string; add: string }> = {
+  audited: { label: "Audited accounts", add: "Add your audited accounts" },
+  management: { label: "Management accounts", add: "Add management accounts, or let us draft them" },
+  trial: { label: "Trial balance", add: "Add a trial balance" },
+  ledger: { label: "General ledger", add: "Add the general ledger" },
+  chart: { label: "Chart of accounts", add: "Add the chart of accounts" },
+};
 
 export function confidenceLabel(score: number) {
   if (score < 35) return "Low";
@@ -201,33 +309,43 @@ export function confidenceLabel(score: number) {
 /** the range: ±38% when we know only the basics, down to ±12% for a full, backed-up file */
 export const spreadFor = (score: number) => 0.45 - 0.33 * (score / 100);
 
-/** what to add next to be surer, biggest gain first */
-export function boosts(f: Pick<OwnerFile, "basics" | "numbers" | "model" | "docs">): Boost[] {
+/** what to add next to be surer, biggest gain first. Documents this valuation needs come first among documents. */
+export function boosts(f: Facts): Boost[] {
   const out: Boost[] = [];
   if (!f.basics) out.push({ key: "basics", label: "Tell us the basics", gain: 20, href: "/app/file/basics" });
   if (!f.numbers) out.push({ key: "numbers", label: "Add your sales and costs", gain: 25, href: "/app/file/numbers" });
-  if (!f.docs.some((d) => d.kind === "bank"))
-    out.push({ key: "bank", label: "Add 6 months of bank statements", gain: 15, href: "/app/documents?kind=bank" });
-  const left = MODEL_KEYS.length - modelAnswered(f.model);
+  const have = accountsOnFile(f.docs);
+  const required = ruleFor(f.purpose).required;
+  // a valuation that needs no documents still gets surer with management accounts
+  const wanted: AccountsKind[] = required.length ? required : ["management"];
+  for (const k of wanted) {
+    if (have[k] === "real") continue;
+    const gain = have[k] === "drafted" ? ACCOUNTS_POINTS[k] - Math.round(ACCOUNTS_POINTS[k] / 2) : ACCOUNTS_POINTS[k];
+    const label = have[k] === "drafted" ? "Swap our draft for your accountant's management accounts" : DOC_NAMES[k].add;
+    out.push({ key: `doc-${k}`, label, gain, href: `/app/documents?kind=${k}` });
+  }
+  const total = modelTotal(f.purpose);
+  const left = total - modelAnswered(f.model, f.purpose);
   if (left > 0)
     out.push({
       key: "model",
       label: `Finish how you make money (${left} question${left === 1 ? "" : "s"} left)`,
-      gain: Math.round((left / MODEL_KEYS.length) * 15),
+      gain: Math.round((left / total) * 15),
       href: "/app/file/model",
     });
   if (f.numbers) {
-    const rough = ["lastMonthCosts", "fixedCosts"].filter((id) => isEstimated(f.numbers!, id)).length;
+    const rough = ["lastMonthCosts", "fixedCosts", "stockBought"].filter((id) => isEstimated(f.numbers!, id)).length;
     if (rough) out.push({ key: "costs", label: "Check your costs against your records", gain: rough * 6, href: "/app/file/numbers" });
   }
   if (f.numbers && !known(f.numbers).lastYearSales)
     out.push({ key: "lastyear", label: "Add last year's sales, even rough", gain: 8, href: "/app/file/numbers" });
-  if (f.docs.filter((d) => d.kind !== "bank").length < 3)
-    out.push({ key: "docs", label: "Add POS slips, receipts or a stock list", gain: 7, href: "/app/documents" });
+  const supporting = f.docs.filter((d) => !isAccounts(d.kind)).length;
+  if (supporting < SUPPORTING_MAX)
+    out.push({ key: "docs", label: "Add bank statements, POS slips or receipts", gain: SUPPORTING_MAX - supporting, href: "/app/documents?kind=bank" });
   return out.sort((a, b) => b.gain - a.gain);
 }
 
-export function valuate(f: Pick<OwnerFile, "basics" | "numbers" | "model" | "docs">): Valuation {
+export function valuate(f: Facts): Valuation {
   if (!f.basics) return { stage: "none" };
   const confidence = confidenceOf(f);
   if (!f.numbers) return { stage: "first-look", ...firstLook(f.basics), confidence };
@@ -268,6 +386,14 @@ export function valuate(f: Pick<OwnerFile, "basics" | "numbers" | "model" | "doc
   if (m.mustHave === "person") add("Relies on one key person", -0.2, "If they leave, a buyer loses what makes it work");
   if (m.premises === "short") add("Short or no lease", -0.1, "The location, and its customers, could be lost");
   else if (m.premises === "own") add("Owns its premises", 0.1, "No landlord can move it on");
+  // the check-up's newer questions
+  if (m.steady === "regular") add("Money comes in regularly", 0.2, "Contracts, fees or standing orders are the most predictable sales");
+  else if (m.steady === "oneoff") add("Mostly one-off sales", -0.1, "Each month starts from zero");
+  if (m.copy === "easy") add("Easy to copy", -0.2, "A competitor needs only money and a shop");
+  else if (m.copy === "skills" || m.copy === "trust" || m.copy === "licence") add("Hard to copy", 0.1, "What you earn is protected from the shop next door");
+  if (m.keyStaff === "badly") add("Rests on one worker", -0.1, "If they left, sales would drop");
+  if (m.priceRise === "stay") add("Customers would pay a little more", 0.1, "They come for more than the price");
+  else if (m.priceRise === "leave") add("Customers come for the price", -0.1, "They'd leave for a cheaper shop");
 
   const raw = sector.multiple + reasons.reduce((t, s) => t + s.delta, 0);
   const multiple = Math.min(4.5, Math.max(1, Math.round(raw * 10) / 10));
@@ -281,7 +407,9 @@ export function valuate(f: Pick<OwnerFile, "basics" | "numbers" | "model" | "doc
   // 2. income: earnings after paying someone to run it, capitalised at a rate built from Nigeria's
   const managerWage = Math.min(1_500_000, Math.max(150_000, (yearlySales / 12) * 0.1)) * 12;
   const normalised = yearlyLeft - managerWage;
-  const specific = Math.min(0.1, reasons.filter((r) => r.delta < 0).length * 0.02);
+  // the part of the return that belongs to this business alone, from the check-up's strengths and weaknesses
+  const specific = checkup(m).specificRisk;
+  const rule = ruleFor(f.purpose);
   const discountRate = RISK_FREE + EQUITY_PREMIUM + SMALL_BUSINESS_PREMIUM + specific;
   const incomeOk = tenure !== "new" && !!n.lastYearSales && normalised > 0;
   const incomeRaw = incomeOk ? (normalised * (1 + LONG_RUN_GROWTH)) / (discountRate - LONG_RUN_GROWTH) : 0;
@@ -296,7 +424,7 @@ export function valuate(f: Pick<OwnerFile, "basics" | "numbers" | "model" | "doc
       label: "What similar businesses sell for",
       used: comparison > 0,
       value: comparison,
-      weight: comparison > 0 ? 1 : 0,
+      weight: comparison > 0 ? rule.weights.comparison : 0,
       what: `What's left for you a year × ${multiple.toFixed(1)}, what buyers typically pay in ${sector.label.toLowerCase()}`,
       note:
         comparison <= 0
@@ -310,7 +438,7 @@ export function valuate(f: Pick<OwnerFile, "basics" | "numbers" | "model" | "doc
       label: "What it should earn from here",
       used: incomeOk,
       value: income,
-      weight: incomeOk ? 0.5 : 0,
+      weight: incomeOk ? rule.weights.income : 0,
       what: `Earnings after paying a manager, at a ${Math.round(discountRate * 100)}% return a buyer would want in Nigeria`,
       note: incomeOk
         ? "Used because you have two or more years of believable sales"
@@ -325,7 +453,7 @@ export function valuate(f: Pick<OwnerFile, "basics" | "numbers" | "model" | "doc
       label: "What it owns",
       used: assets > 0,
       value: assets,
-      weight: assets > 0 ? 0.25 : 0,
+      weight: assets > 0 ? rule.weights.assets : 0,
       what: "Equipment at what it would sell for today, plus stock at 80% of its cost",
       note: "The floor: the business is never worth less than this",
     },
@@ -334,7 +462,8 @@ export function valuate(f: Pick<OwnerFile, "basics" | "numbers" | "model" | "doc
   const totalWeight = methods.reduce((t, x) => t + x.weight, 0);
   const blended = totalWeight > 0 ? methods.reduce((t, x) => t + x.value * x.weight, 0) / totalWeight : 0;
   const mid = Math.max(blended, assets);
-  const spread = spreadFor(confidence);
+  // a valuation that's only for curiosity stays a rough range, however much is backed up
+  const spread = Math.max(spreadFor(confidence), rule.minSpread);
 
   return {
     stage: "full",
@@ -348,7 +477,110 @@ export function valuate(f: Pick<OwnerFile, "basics" | "numbers" | "model" | "doc
     reasons,
     methods,
     discountRate: incomeOk ? discountRate : null,
+    specificRisk: specific,
     afterDebts: nice(Math.max(0, mid + Math.max(0, n.cash) - Math.max(0, n.owed))),
     trend,
   };
+}
+
+// ---------- what the report puts first, by what the valuation is for ----------
+
+export type PurposeView =
+  | { kind: "none" }
+  | {
+      kind: "loan";
+      borrow: number | null;
+      /** what the business pays each month on loans it has now */
+      repaying: number;
+      /** what it could safely repay each month: what's left, less current repayments, with a third kept back */
+      safeRepayment: number;
+      /** months to repay what they want to borrow at that pace, before interest */
+      months: number | null;
+      /** what a lender could take as security, at what it would fetch in a hurry */
+      security: number;
+      securityKinds: string[];
+    }
+  | {
+      kind: "invest";
+      share: number | null;
+      amount: number | null;
+      shareLow: number;
+      shareMid: number;
+      shareHigh: number;
+      /** what their money and share say the business was worth before they put it in */
+      impliedBefore: number | null;
+    }
+  | { kind: "sell"; asking: number; walkAway: number; keeps: string[]; handover: string | null; notes: string[] }
+  | { kind: "legal"; asOf: string; matter: string | null; parties: (Party & { low: number; mid: number; high: number })[] };
+
+const num = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : null);
+
+export function forPurpose(f: Facts, v: Valuation): PurposeView {
+  if (v.stage !== "full" || !f.numbers) return { kind: "none" };
+  const a = f.valuation?.answers ?? {};
+  const n = f.numbers;
+  switch (f.purpose) {
+    case "loan": {
+      const repaying = num(a.repaying) ?? 0;
+      const safeRepayment = Math.max(0, (v.yearlyLeft / 12 - repaying) / 1.5);
+      const borrow = num(a.borrow);
+      const kinds = Array.isArray(a.security) ? (a.security as string[]) : [];
+      // in a hurry, equipment fetches about 60% of its second-hand value, stock about half
+      const security = (kinds.includes("equipment") ? n.equipment * 0.6 : 0) + (kinds.includes("stock") ? n.stock * 0.5 : 0);
+      return {
+        kind: "loan",
+        borrow,
+        repaying,
+        safeRepayment: nice(safeRepayment),
+        months: borrow && safeRepayment > 0 ? Math.ceil(borrow / safeRepayment) : null,
+        security: nice(security),
+        securityKinds: kinds,
+      };
+    }
+    case "invest": {
+      const share = num(a.share);
+      const amount = num(a.amount);
+      const s = share ? Math.min(100, Math.max(0, share)) / 100 : 0;
+      return {
+        kind: "invest",
+        share,
+        amount,
+        shareLow: nice(v.low * s),
+        shareMid: nice(v.mid * s),
+        shareHigh: nice(v.high * s),
+        impliedBefore: share && amount ? nice(amount / s - amount) : null,
+      };
+    }
+    case "sell": {
+      const goes = Array.isArray(a.transfers) ? (a.transfers as string[]) : [];
+      const notes: string[] = [];
+      if (goes.length && !goes.includes("equipment") && n.equipment > 0)
+        notes.push(`You're keeping the equipment, so take about ${naira(n.equipment)} off the price, or sell it separately.`);
+      if (a.handover === "none" && f.model.withoutYou !== "yes") notes.push("The business leans on you and you won't stay to hand over: a buyer will offer less, or ask you to stay a few months.");
+      if (goes.length && !goes.includes("customers")) notes.push("Without your customer list and contacts, a buyer gets less of what earns the money.");
+      return {
+        kind: "sell",
+        // list a little above the middle to leave room to negotiate, never above the top of the range
+        asking: nice(Math.min(v.high, v.mid * 1.1)),
+        walkAway: v.low,
+        keeps: goes,
+        handover: typeof a.handover === "string" ? a.handover : null,
+        notes,
+      };
+    }
+    case "legal": {
+      const parties = Array.isArray(a.parties) ? (a.parties as Party[]).filter((p) => p && p.name) : [];
+      return {
+        kind: "legal",
+        asOf: f.valuation?.asOf ?? "",
+        matter: typeof a.matter === "string" ? a.matter : null,
+        parties: parties.map((p) => {
+          const s = Math.min(100, Math.max(0, p.share || 0)) / 100;
+          return { ...p, low: nice(v.low * s), mid: nice(v.mid * s), high: nice(v.high * s) };
+        }),
+      };
+    }
+    default:
+      return { kind: "none" };
+  }
 }

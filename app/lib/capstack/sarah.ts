@@ -1,21 +1,21 @@
-import { boosts, modelAnswered, monthly, valuate } from "./engine";
+import { boosts, DOC_NAMES, missingDocs, modelAnswered, modelTotal, monthly, valuate } from "./engine";
 import { lastSixMonths, naira, nairaRange } from "./format";
-import { MODEL_KEYS, type OwnerFile, type Purpose } from "./types";
+import { PURPOSE_ORDER, PURPOSE_RULES, ruleFor } from "./purposes";
+import { VALUATION_QUESTIONS, valuationAnswered } from "./questions";
+import type { Desk, Purpose } from "./types";
 
 /* What Sarah says. She always says one thing: the single next step, why it matters, and what the owner gets for
    it. Everything she says is written for why they came (the purpose they picked when they signed up). */
 
-export const PURPOSES: { key: Purpose; label: string; hint: string }[] = [
-  { key: "curious", label: "I'm just curious", hint: "See what it's worth, no pressure" },
-  { key: "sell", label: "I'm getting ready to sell", hint: "Know your price before a buyer names theirs" },
-  { key: "loan", label: "I need it for a loan", hint: "Show a lender what the business is worth" },
-  { key: "invest", label: "For an investor or partner", hint: "Agree a fair value before anyone buys in" },
-  { key: "other", label: "Something else", hint: "Insurance, a family matter, planning ahead" },
-];
+export const PURPOSES: { key: Purpose; label: string; hint: string }[] = PURPOSE_ORDER.map((k) => ({
+  key: k,
+  label: PURPOSE_RULES[k].label,
+  hint: PURPOSE_RULES[k].hint,
+}));
 
 /** who the owner will show this to */
-export function audience(p: Purpose | null) {
-  return p === "sell" ? "a buyer" : p === "loan" ? "a lender" : p === "invest" ? "an investor" : "anyone valuing a business";
+export function audience(p: Purpose | null | undefined) {
+  return ruleFor(p).audience;
 }
 
 export function welcomeLine(p: Purpose | null) {
@@ -26,6 +26,8 @@ export function welcomeLine(p: Purpose | null) {
       return "You need a value you can take to a lender. In about ten minutes you'll have one, with every reason written down.";
     case "invest":
       return "You're bringing someone in. In about ten minutes, you'll know what your business is worth and why.";
+    case "legal":
+      return "You need a value that holds up. In about fifteen minutes you'll have one, with every reason and document written down.";
     case "curious":
       return "You want to know what your business is worth. In about ten minutes, you will, and why.";
     default:
@@ -35,7 +37,10 @@ export function welcomeLine(p: Purpose | null) {
 
 export type NextStep = { key: string; message: string; cta: string; href: string };
 
-type F = Pick<OwnerFile, "purpose" | "basics" | "numbers" | "model" | "docs"> & Partial<Pick<OwnerFile, "chapterUpdatedAt">>;
+type F = Pick<Desk, "purpose" | "basics" | "numbers" | "model" | "docs"> & Partial<Pick<Desk, "chapterUpdatedAt" | "valuation">>;
+
+/** this valuation has its own questions (chapter 04) still to answer */
+const extrasLeft = (f: F) => !!f.purpose && VALUATION_QUESTIONS[f.purpose].length > 0 && !valuationAnswered(f.purpose, f.valuation?.answers ?? {});
 
 /** numbers older than this get a nudge: a value is only as current as the sales behind it */
 export const REFRESH_DAYS = 30;
@@ -64,10 +69,11 @@ export function nextStep(f: F, now = new Date()): NextStep {
       href: "/app/file/numbers",
     };
 
-  const left = MODEL_KEYS.length - modelAnswered(f.model);
+  const total = modelTotal(f.purpose);
+  const left = total - modelAnswered(f.model, f.purpose);
   if (left > 0) {
     const opener = f.numbers ? monthNote(f) : "";
-    const started = left < MODEL_KEYS.length;
+    const started = left < total;
     return {
       key: "model",
       message: `${opener}Next, ${who} will want to know how steady your customers and suppliers are. ${left} quick question${left === 1 ? "" : "s"}, and each one can move your value.`,
@@ -75,6 +81,14 @@ export function nextStep(f: F, now = new Date()): NextStep {
       href: "/app/file/model",
     };
   }
+
+  if (extrasLeft(f))
+    return {
+      key: "valuation",
+      message: `Next, a few questions only this valuation needs, so the report leads with what ${who} looks for: ${ruleFor(f.purpose).emphasis.toLowerCase()}.`,
+      cta: "Start chapter 04",
+      href: "/app/file/valuation",
+    };
 
   if (daysSince(f.chapterUpdatedAt?.numbers, now) > REFRESH_DAYS)
     return {
@@ -84,13 +98,17 @@ export function nextStep(f: F, now = new Date()): NextStep {
       href: "/app/file/numbers",
     };
 
-  if (!f.docs.some((d) => d.kind === "bank"))
+  const missing = missingDocs(f);
+  if (missing.length) {
+    const first = missing[0];
+    const list = missing.map((k) => DOC_NAMES[k].label.toLowerCase());
     return {
-      key: "bank",
-      message: `Your file is complete, and your report is ready. Bank statements are the quickest way to make it stronger: they back up the sales you told me about, and ${who} will ask for them.`,
-      cta: "Add bank statements",
-      href: "/app/documents?kind=bank",
+      key: "docs",
+      message: `Your report is ready as a draft. For ${who}, it needs ${list.length === 1 ? list[0] : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`}.${first === "management" || missing.includes("management") ? " No accountant? I can draft simple management accounts from your answers for you to check." : ""}`,
+      cta: first === "management" ? "Add or draft management accounts" : `Add ${DOC_NAMES[first].label.toLowerCase()}`,
+      href: `/app/documents?kind=${first}`,
     };
+  }
 
   const top = boosts(f)[0];
   return {
@@ -117,7 +135,7 @@ function monthNote(f: F) {
 export type ChapterStatus = "todo" | "started" | "done" | "locked";
 
 export type Chapter = {
-  key: "basics" | "numbers" | "model" | "report";
+  key: "basics" | "numbers" | "model" | "valuation" | "report";
   no: string;
   title: string;
   covers: string;
@@ -131,11 +149,15 @@ export type Chapter = {
 };
 
 export function chapters(f: F): Chapter[] {
-  const answered = modelAnswered(f.model);
-  const bankDocs = f.docs.filter((d) => d.kind === "bank").length;
+  const answered = modelAnswered(f.model, f.purpose);
+  const total = modelTotal(f.purpose);
+  const missing = missingDocs(f);
   const allDocs = f.docs.length;
-  const reportReady = !!(f.basics && f.numbers && answered === MODEL_KEYS.length);
-  return [
+  const extras = f.purpose ? VALUATION_QUESTIONS[f.purpose] : [];
+  const extrasDone = !extrasLeft(f);
+  const extrasStarted = Object.keys(f.valuation?.answers ?? {}).length > 0;
+  const reportReady = !!(f.basics && f.numbers && answered === total && extrasDone);
+  const list: Chapter[] = [
     {
       key: "basics",
       no: "01",
@@ -158,9 +180,9 @@ export function chapters(f: F): Chapter[] {
       status: f.numbers ? "done" : "todo",
       detail: f.numbers
         ? allDocs
-          ? `Backed by ${allDocs} document${allDocs === 1 ? "" : "s"}.${bankDocs ? "" : " Adding bank statements would make us much surer."}`
-          : "Not backed by documents yet. Bank statements or POS slips would make us much surer."
-        : "Back it up with bank statements or POS slips if you have them.",
+          ? `Backed by ${allDocs} document${allDocs === 1 ? "" : "s"}.${missing.length ? ` This valuation still needs ${missing.map((k) => DOC_NAMES[k].label.toLowerCase()).join(", ")}.` : ""}`
+          : "Not backed by documents yet. Your accounts, or a set we draft from your answers, would make us much surer."
+        : "Back it up with your accounts if you have them.",
       href: "/app/file/numbers",
       updatedAt: f.numbers ? (f.chapterUpdatedAt?.numbers ?? null) : null,
     },
@@ -169,24 +191,43 @@ export function chapters(f: F): Chapter[] {
       no: "03",
       title: "How you make money",
       covers: "Your customers, your suppliers, and how the business runs without you",
-      gives: "Gives you a one-page picture to show a buyer or bank",
+      gives: `A check-up on what makes it worth more, and what holds it back`,
       minutes: 4,
-      status: answered === MODEL_KEYS.length ? "done" : answered > 0 ? "started" : "todo",
-      detail: answered > 0 && answered < MODEL_KEYS.length ? `${answered} of ${MODEL_KEYS.length} answered` : null,
+      status: answered === total ? "done" : answered > 0 ? "started" : "todo",
+      detail: answered > 0 && answered < total ? `${answered} of ${total} answered` : null,
       href: "/app/file/model",
       updatedAt: answered ? (f.chapterUpdatedAt?.model ?? null) : null,
     },
+  ];
+  if (extras.length)
+    list.push({
+      key: "valuation",
+      no: "04",
+      title: "About this valuation",
+      covers: ruleFor(f.purpose).emphasis,
+      gives: `Gives the report what ${audience(f.purpose)} will look for first`,
+      minutes: 2,
+      status: extrasDone ? "done" : extrasStarted ? "started" : "todo",
+      detail: extrasDone ? ruleFor(f.purpose).emphasis : null,
+      href: "/app/file/valuation",
+      updatedAt: extrasDone ? (f.valuation?.updatedAt ?? null) : null,
+    });
+  list.push(
     {
       key: "report",
       no: "",
       title: "Your report",
       covers: `What it's worth, with every reason, ready to share with ${audience(f.purpose)}`,
-      gives: reportReady ? "Ready to open and share" : "Opens when 01 to 03 are done",
+      gives: reportReady
+        ? missing.length
+          ? "Ready as a draft, until the documents are in"
+          : "Ready to open and share"
+        : `Opens when 01 to ${extras.length ? "04" : "03"} are done`,
       minutes: null,
       status: reportReady ? "done" : "locked",
       detail: null,
       href: "/app/report",
       updatedAt: null,
-    },
-  ];
+    });
+  return list;
 }

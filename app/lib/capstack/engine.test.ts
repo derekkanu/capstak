@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { boosts, confidenceOf, firstLook, monthly, nice, trendOf, valuate } from "./engine";
-import type { Basics, Numbers, OwnerFile } from "./types";
+import { boosts, confidenceOf, costsFromParts, differsNotably, figures, firstLook, forPurpose, missingDocs, monthly, nice, trendOf, valuate } from "./engine";
+import { checkup } from "./checkup";
+import { SAMPLE_MODEL } from "./sample";
+import { migrateFile } from "./store";
+import type { Basics, Doc, Numbers, OwnerFile } from "./types";
 
 const basics: Basics = { businessName: "Mama Nkechi's Kitchen", sector: "food", city: "Enugu", years: "5-10", people: 9, salesBand: "500k-2m" };
 
@@ -16,7 +19,8 @@ const numbers: Numbers = {
   records: "some",
 };
 
-const file = (over: Partial<OwnerFile> = {}) => ({ basics, numbers, model: {}, docs: [], ...over });
+const file = (over: Partial<OwnerFile> & { purpose?: OwnerFile["valuations"][number]["purpose"] } = {}) => ({ basics, numbers, model: {}, docs: [] as Doc[], ...over });
+const doc = (kind: Doc["kind"], drafted = false): Doc => ({ id: kind, kind, name: `${kind}.pdf`, size: 1, addedAt: "", drafted });
 
 describe("first look", () => {
   test("is a wide range from the trade and rough sales", () => {
@@ -104,7 +108,10 @@ describe("how sure we are", () => {
     const full = file({
       model: { withoutYou: "yes", repeat: "most", bigCustomer: "little", supplier: "fine", edge: "Taste", channels: ["walk-in"], streams: "few", mustHave: "location", premises: "long" },
       numbers: { ...numbers, records: "bank" },
-      docs: [{ id: "1", kind: "bank", name: "statement.pdf", size: 1, addedAt: "" }],
+      docs: [
+        { id: "1", kind: "audited", name: "accounts.pdf", size: 1, addedAt: "" },
+        { id: "2", kind: "management", name: "management.xlsx", size: 1, addedAt: "" },
+      ],
     });
     expect(confidenceOf(thin)).toBeLessThan(confidenceOf(full));
     expect(confidenceOf(full)).toBeGreaterThanOrEqual(80);
@@ -139,5 +146,118 @@ describe("our estimates count as rough", () => {
     const b = boosts(file({ numbers: { ...numbers, estimated: ["lastMonthCosts"] } }));
     expect(b.find((x) => x.key === "costs")?.gain).toBe(6);
     expect(boosts(file()).some((x) => x.key === "costs")).toBe(false);
+  });
+});
+
+describe("ask, then calculate", () => {
+  const parts = { months: numbers.months, stockBought: 600_000, rent: 150_000, wages: 250_000, otherCosts: 150_000 };
+
+  test("costs and the part that stays the same are added up from what the owner knows", () => {
+    expect(costsFromParts(parts)).toEqual({ lastMonthCosts: 1_150_000, fixedCosts: 400_000 });
+  });
+
+  test("the owner's own 'what was left' sets the costs when they choose it", () => {
+    expect(costsFromParts({ ...parts, ownLeft: 200_000 }).lastMonthCosts).toBe(1_300_000);
+  });
+
+  test("gross and net profit, their margins, and what's left after paying yourself", () => {
+    const f = figures({ ...numbers, ...parts, ...costsFromParts(parts), takeHome: 400_000 });
+    expect(f.grossProfit).toBe(900_000);
+    expect(f.grossMargin).toBeCloseTo(0.6);
+    expect(f.left).toBe(350_000);
+    expect(f.netMargin).toBeCloseTo(350 / 1500);
+    expect(f.afterPay).toBe(-50_000);
+  });
+
+  test("old files without the cost parts still give what's left, and no gross profit", () => {
+    const f = figures(numbers);
+    expect(f.grossProfit).toBeNull();
+    expect(f.left).toBe(350_000);
+  });
+
+  test("only a notable gap is worth asking about", () => {
+    expect(differsNotably(350_000, 340_000)).toBe(false);
+    expect(differsNotably(350_000, 200_000)).toBe(true);
+    expect(differsNotably(40_000, 70_000)).toBe(false); // under ₦50k apart
+  });
+});
+
+describe("what the valuation is for", () => {
+  test("documents needed: none to be curious, two for a loan, all five to sell or for a legal matter", () => {
+    expect(missingDocs({ purpose: "curious", docs: [] })).toEqual([]);
+    expect(missingDocs({ purpose: "loan", docs: [] })).toEqual(["audited", "management"]);
+    expect(missingDocs({ purpose: "legal", docs: [] })).toHaveLength(5);
+    expect(missingDocs({ purpose: "sell", docs: [doc("audited"), doc("management", true), doc("trial"), doc("ledger"), doc("chart")] })).toEqual([]);
+  });
+
+  test("management accounts we drafted count, for half of an accountant's", () => {
+    const drafted = confidenceOf(file({ docs: [doc("management", true)] }));
+    const real = confidenceOf(file({ docs: [doc("management")] }));
+    const none = confidenceOf(file());
+    expect(drafted).toBeGreaterThan(none);
+    expect(real - none).toBe(6);
+    expect(drafted - none).toBe(3);
+  });
+
+  test("weights change with the purpose: a lender leans more on what it owns", () => {
+    const sell = valuate(file({ purpose: "sell" }));
+    const loan = valuate(file({ purpose: "loan" }));
+    if (sell.stage !== "full" || loan.stage !== "full") throw new Error("expected full");
+    const share = (v: typeof sell) => {
+      const t = v.methods.reduce((a, m) => a + m.weight, 0);
+      return v.methods.find((m) => m.key === "assets")!.weight / t;
+    };
+    expect(share(loan)).toBeGreaterThan(share(sell));
+  });
+
+  test("curiosity stays a rough range however much is backed up", () => {
+    const docs = ["audited", "management", "trial", "ledger", "chart"].map((k) => doc(k as Doc["kind"]));
+    const model = { ...SAMPLE_MODEL };
+    const curious = valuate(file({ purpose: "curious", docs, model }));
+    const sell = valuate(file({ purpose: "sell", docs, model }));
+    if (curious.stage !== "full" || sell.stage !== "full") throw new Error("expected full");
+    expect((curious.high - curious.low) / curious.mid).toBeGreaterThan((sell.high - sell.low) / sell.mid);
+  });
+
+  test("a loan shows what it can safely repay; a legal matter each owner's part", () => {
+    const loanFile = { ...file({ purpose: "loan" }), valuation: { id: "a", purpose: "loan" as const, asOf: "2026-11-28", answers: { borrow: 2_000_000, repaying: 50_000, security: ["equipment"] }, createdAt: "", updatedAt: "" } };
+    const loan = forPurpose(loanFile, valuate(loanFile));
+    if (loan.kind !== "loan") throw new Error("expected loan");
+    expect(loan.safeRepayment).toBeGreaterThan(0);
+    expect(loan.security).toBe(nice(2_500_000 * 0.6));
+    const legalFile = {
+      ...file({ purpose: "legal" }),
+      valuation: { id: "b", purpose: "legal" as const, asOf: "2026-06-30", answers: { parties: [{ name: "Ada", share: 60, putIn: 0 }, { name: "Obi", share: 40, putIn: 0 }] }, createdAt: "", updatedAt: "" },
+    };
+    const v = valuate(legalFile);
+    const legal = forPurpose(legalFile, v);
+    if (legal.kind !== "legal" || v.stage !== "full") throw new Error("expected legal");
+    expect(legal.asOf).toBe("2026-06-30");
+    expect(legal.parties[0].mid).toBe(nice(v.mid * 0.6));
+  });
+});
+
+describe("the check-up", () => {
+  test("weaknesses raise the specific risk, strengths soften it, held between 0 and 10%", () => {
+    const weak = checkup({ withoutYou: "no", bigCustomer: "half", supplier: "badly", steady: "oneoff", copy: "easy" });
+    const strong = checkup({ withoutYou: "yes", repeat: "most", steady: "regular", copy: "trust", bigCustomer: "little" });
+    expect(weak.specificRisk).toBeGreaterThan(strong.specificRisk);
+    expect(weak.specificRisk).toBeLessThanOrEqual(0.1);
+    expect(strong.specificRisk).toBe(0);
+    expect(weak.weaknesses.map((w) => w.key)).toContain("copy");
+  });
+});
+
+describe("files from before many valuations", () => {
+  test("the old purpose becomes the first valuation, and nothing else is lost", () => {
+    const old = { name: "Ada", email: "a@b.c", purpose: "loan", basics, numbers, model: { repeat: "most" }, docs: [doc("bank")], createdAt: "2026-11-01T00:00:00Z", updatedAt: "2026-11-20T00:00:00Z" };
+    const f = migrateFile(old as unknown as OwnerFile);
+    expect(f.valuations).toHaveLength(1);
+    expect(f.valuations[0].purpose).toBe("loan");
+    expect(f.active).toBe(f.valuations[0].id);
+    expect(f.numbers).toEqual(numbers);
+    expect(f.docs).toHaveLength(1);
+    expect("purpose" in f).toBe(false);
+    expect(migrateFile(f)).toBe(f);
   });
 });

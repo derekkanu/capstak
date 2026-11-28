@@ -2,8 +2,9 @@
 
 import { useSyncExternalStore } from "react";
 import { toBenchmarkRecord } from "./benchmark";
-import { SAMPLE_BASICS, SAMPLE_MODEL, SAMPLE_NUMBERS, sampleDocs } from "./sample";
-import type { OwnerFile } from "./types";
+import { today } from "./purposes";
+import { SAMPLE_ANSWERS, SAMPLE_BASICS, SAMPLE_MODEL, SAMPLE_NUMBERS, sampleDocs } from "./sample";
+import type { Desk, OwnerFile, Purpose, ValuationFile } from "./types";
 
 /* The browser store. Until there are real accounts, each email's file lives in this browser's localStorage, and
    "signed in" means a session email is set. The same email on the same browser opens the same file again. Real
@@ -25,11 +26,48 @@ function read(): State {
   if (cache) return cache;
   try {
     const raw = window.localStorage.getItem(KEY);
-    cache = raw ? { ...empty, ...JSON.parse(raw) } : empty;
+    cache = raw ? migrateState({ ...empty, ...JSON.parse(raw) }) : empty;
   } catch {
     cache = empty;
   }
   return cache!;
+}
+
+const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `v${Date.now()}${Math.random().toString(36).slice(2, 8)}`);
+
+export function newValuation(purpose: Purpose, now = new Date()): ValuationFile {
+  const iso = now.toISOString();
+  return { id: newId(), purpose, asOf: today(now), answers: {}, createdAt: iso, updatedAt: iso };
+}
+
+/** Files saved before Dec 2026 had one purpose on the file and no valuations: that purpose becomes the file's
+ *  first valuation, and nothing else changes. Safe to run on a file that's already new. */
+export function migrateFile(raw: OwnerFile & { purpose?: Purpose | null }): OwnerFile {
+  if (Array.isArray(raw.valuations)) return raw;
+  const { purpose, ...rest } = raw;
+  const valuations: ValuationFile[] = purpose
+    ? [{ ...newValuation(purpose, new Date(raw.createdAt || Date.now())), id: "first", asOf: today(new Date(raw.updatedAt || Date.now())) }]
+    : [];
+  return { ...rest, valuations, active: valuations[0]?.id ?? null };
+}
+
+function migrateState(s: State): State {
+  const files: Record<string, OwnerFile> = {};
+  for (const [k, f] of Object.entries(s.files ?? {})) files[k] = migrateFile(f);
+  return { ...s, files, stash: s.stash ? migrateFile(s.stash) : undefined };
+}
+
+const desks = new WeakMap<OwnerFile, Desk>();
+
+/** the owner file with its open valuation's purpose alongside, as every screen reads it (the same object for the
+ *  same file, so effects that depend on it don't re-run for nothing) */
+export function deskOf(f: OwnerFile): Desk {
+  const hit = desks.get(f);
+  if (hit) return hit;
+  const valuation = f.valuations.find((v) => v.id === f.active) ?? f.valuations[0] ?? null;
+  const d: Desk = { ...f, valuation, purpose: valuation?.purpose ?? null };
+  desks.set(f, d);
+  return d;
 }
 
 function write(next: State) {
@@ -62,7 +100,8 @@ export function signIn(name: string, email: string, shareFigures = false) {
   const file: OwnerFile = existing ?? {
     name: name.trim(),
     email: key,
-    purpose: null,
+    valuations: [],
+    active: null,
     basics: null,
     numbers: null,
     model: {},
@@ -105,7 +144,9 @@ export function setPreview(mode: Preview) {
       ? { ...real, basics: null, numbers: null, model: {}, docs: [], chapterUpdatedAt: {}, updatedAt: now }
       : {
           ...real,
-          purpose: real.purpose ?? "sell",
+          // every valuation gets its own answers filled in too
+          valuations: (real.valuations.length ? real.valuations : [newValuation("sell")]).map((v) => ({ ...v, answers: { ...SAMPLE_ANSWERS[v.purpose] } })),
+          active: real.active ?? real.valuations[0]?.id ?? null,
           basics: SAMPLE_BASICS,
           numbers: { ...SAMPLE_NUMBERS, months: [...SAMPLE_NUMBERS.months] },
           model: { ...SAMPLE_MODEL },
@@ -132,7 +173,7 @@ export function shareFigures() {
     updateFile((x) => ({ ...x, benchmarkId: crypto.randomUUID() }));
     f = read().files[s.session];
   }
-  const record = toBenchmarkRecord(f, f.benchmarkId!);
+  const record = toBenchmarkRecord(deskOf(f), f.benchmarkId!);
   if (!record) return;
   fetch("/api/benchmarks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(record) }).catch(() => {});
 }
@@ -152,13 +193,43 @@ export function updateFile(change: (f: OwnerFile) => OwnerFile) {
   write({ ...s, files: { ...s.files, [s.session]: next } });
 }
 
-/** the signed-in owner's file; `ready` is false until the browser store has been read */
-export function useOwnerFile(): { ready: boolean; file: OwnerFile | null } {
+/** changes the open valuation only (its answers, its as-of date) */
+export function updateValuation(change: (v: ValuationFile) => ValuationFile) {
+  updateFile((f) => {
+    const id = deskOf(f).valuation?.id;
+    if (!id) return f;
+    return { ...f, valuations: f.valuations.map((v) => (v.id === id ? { ...change(v), updatedAt: new Date().toISOString() } : v)) };
+  });
+}
+
+/** starts a valuation for this purpose and opens it */
+export function startValuation(purpose: Purpose) {
+  const v = newValuation(purpose);
+  updateFile((f) => ({ ...f, valuations: [...f.valuations, v], active: v.id }));
+  return v.id;
+}
+
+export function openValuation(id: string) {
+  updateFile((f) => (f.valuations.some((v) => v.id === id) ? { ...f, active: id } : f));
+}
+
+/** removes a valuation (never the last one); the business facts stay */
+export function removeValuation(id: string) {
+  updateFile((f) => {
+    if (f.valuations.length <= 1) return f;
+    const valuations = f.valuations.filter((v) => v.id !== id);
+    return { ...f, valuations, active: f.active === id ? valuations[0].id : f.active };
+  });
+}
+
+/** the signed-in owner's file, seen through its open valuation; `ready` is false until the browser store has been read */
+export function useOwnerFile(): { ready: boolean; file: Desk | null } {
   const state = useSyncExternalStore(
     subscribe,
     () => read(),
     () => null,
   );
   if (!state) return { ready: false, file: null };
-  return { ready: true, file: state.session ? state.files[state.session] ?? null : null };
+  const f = state.session ? state.files[state.session] : null;
+  return { ready: true, file: f ? deskOf(f) : null };
 }

@@ -1,5 +1,5 @@
 import { monthly } from "./engine";
-import type { OwnerFile, SalesBand, YearsBand } from "./types";
+import type { Desk, SalesBand, YearsBand } from "./types";
 
 /* The anonymised record a file contributes to Capstack's own benchmarks, only with the owner's consent. It holds
    categories and ratios, never anything that names a person or a business: no name, email, business name, exact
@@ -31,7 +31,7 @@ export type BenchmarkRecord = {
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
-export function toBenchmarkRecord(f: OwnerFile, id: string, now = new Date()): BenchmarkRecord | null {
+export function toBenchmarkRecord(f: Desk, id: string, now = new Date()): BenchmarkRecord | null {
   if (!f.basics) return null;
   const b = f.basics;
   const city = BIG_CITIES.includes(b.city.trim().toLowerCase()) ? b.city.trim().toLowerCase() : "other";

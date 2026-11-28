@@ -1,4 +1,4 @@
-import type { Basics, Doc, Model, Numbers } from "./types";
+import type { Basics, Doc, Model, Numbers, Purpose } from "./types";
 
 /* A complete example file, for previewing the dashboard and report with everything provided (testing only). */
 
@@ -13,6 +13,11 @@ export const SAMPLE_BASICS: Basics = {
 
 export const SAMPLE_NUMBERS: Numbers = {
   months: [1_300_000, 1_400_000, 1_500_000, 1_400_000, 1_500_000, 1_650_000],
+  stockBought: 650_000,
+  rent: 150_000,
+  wages: 250_000,
+  otherCosts: 150_000,
+  takeHome: 300_000,
   lastMonthCosts: 1_200_000,
   fixedCosts: 400_000,
   lastYearSales: 14_500_000,
@@ -33,13 +38,38 @@ export const SAMPLE_MODEL: Model = {
   streams: "few",
   mustHave: "location",
   premises: "long",
+  whoBuys: "mix",
+  steady: "mix",
+  priceRise: "some",
+  keyStaff: "while",
+  copy: "trust",
+};
+
+/** chapter 04's answers for each purpose, for the "All provided" preview */
+export const SAMPLE_ANSWERS: Record<Purpose, Record<string, unknown>> = {
+  curious: {},
+  loan: { borrow: 4_000_000, repaying: 0, security: ["equipment", "stock"] },
+  invest: { owners: "me", amount: 3_000_000, share: 20, use: "branch" },
+  sell: { why: "new", handover: "short", transfers: ["equipment", "stock", "customers", "name", "staff", "lease"] },
+  legal: {
+    matter: "dispute",
+    parties: [
+      { name: "Nkechi", share: 60, putIn: 2_000_000 },
+      { name: "Chidi", share: 40, putIn: 1_500_000 },
+    ],
+    beyondMoney: "Nkechi's recipes; Chidi brought the office catering contracts",
+  },
+  other: { for: "planning" },
 };
 
 export function sampleDocs(now = new Date().toISOString()): Doc[] {
   return [
-    { id: "s1", kind: "bank", name: "Bank statement Jun–Nov.pdf", size: 412_000, addedAt: now },
-    { id: "s2", kind: "pos", name: "POS slips October.jpg", size: 1_800_000, addedAt: now },
-    { id: "s3", kind: "receipts", name: "Supplier invoices.pdf", size: 640_000, addedAt: now },
-    { id: "s4", kind: "stock", name: "Stock list.xlsx", size: 38_000, addedAt: now },
+    { id: "s1", kind: "audited", name: "Audited accounts 2025.pdf", size: 812_000, addedAt: now },
+    { id: "s2", kind: "management", name: "Management accounts Jun–Nov.xlsx", size: 96_000, addedAt: now },
+    { id: "s3", kind: "trial", name: "Trial balance 30 Nov.xlsx", size: 41_000, addedAt: now },
+    { id: "s4", kind: "ledger", name: "General ledger 2025.xlsx", size: 1_200_000, addedAt: now },
+    { id: "s5", kind: "chart", name: "Chart of accounts.pdf", size: 52_000, addedAt: now },
+    { id: "s6", kind: "bank", name: "Bank statement Jun–Nov.pdf", size: 412_000, addedAt: now },
+    { id: "s7", kind: "pos", name: "POS slips October.jpg", size: 1_800_000, addedAt: now },
   ];
 }

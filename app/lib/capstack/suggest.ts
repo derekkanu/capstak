@@ -53,16 +53,28 @@ export function suggestFor(questionId: string, { basics, answers }: Known): Sugg
         why: `For ${t.noun}, about ${pct(t.fixed)} of costs stay the same every month (rent, salaries).`,
       };
     }
+    case "stockBought": {
+      // the costs that move with sales are mostly what's bought to sell
+      if (!lastSales || !t) return null;
+      const moving = lastSales * (1 - t.kept) * (1 - t.fixed);
+      if (t.stockMonths === 0 || moving <= 0) return null;
+      return {
+        value: nice(moving * 0.8),
+        why: `${cap(t.noun)} usually spend about ${pct((1 - t.kept) * (1 - t.fixed) * 0.8)} of what comes in on what they sell.`,
+      };
+    }
     case "lastYearSales": {
       if (!months) return null;
       const avg = months.reduce((a, b) => a + b, 0) / months.length;
       return { value: nice(avg * 12), why: "Your last six months, times two, if they were typical months." };
     }
     case "stock": {
+      if (!t || t.stockMonths === 0) return null;
+      // what's bought each month to sell, from the owner's own answer when there is one
+      const bought = num(answers.stockBought);
       const costs = num(answers.lastMonthCosts);
-      if (!costs || !t || t.stockMonths === 0) return null;
-      const moving = costs - (num(answers.fixedCosts) ?? costs * t.fixed);
-      if (moving <= 0) return null;
+      const moving = bought ?? (costs ? costs - (num(answers.fixedCosts) ?? costs * t.fixed) : 0);
+      if (!moving || moving <= 0) return null;
       return {
         value: nice(moving * t.stockMonths),
         why: `${cap(t.noun)} usually hold about ${t.stockMonths < 1 ? `${Math.round(t.stockMonths * 30)} days` : `${t.stockMonths} month${t.stockMonths === 1 ? "" : "s"}`} of stock, going by what you spend on it.`,

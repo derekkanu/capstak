@@ -1,11 +1,11 @@
 import { monthly, sectorOf, valuate } from "./engine";
 import { naira } from "./format";
-import type { OwnerFile } from "./types";
+import type { Desk } from "./types";
 
 /* One short sentence under the value and one under the chart, saying what the numbers mean at the owner's stage.
    One sentence per block on the desk: what to do next is Sarah's job and the file list's, not these lines'. */
 
-type F = Pick<OwnerFile, "purpose" | "basics" | "numbers" | "model" | "docs">;
+type F = Pick<Desk, "purpose" | "basics" | "numbers" | "model" | "docs">;
 
 export function explainValue(f: F): string | null {
   const v = valuate(f);
