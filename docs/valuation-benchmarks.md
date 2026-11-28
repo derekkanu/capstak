@@ -2,8 +2,9 @@
 
 Every figure the valuation uses, where it comes from, and how much to trust it. Checked 28 Nov 2026.
 The code reads these from `app/lib/quickEstimate.ts` (trade multiples), `app/lib/capstack/engine.ts`
-(the return a buyer wants, the method weights) and `app/lib/capstack/suggest.ts` (the estimates offered to
-owners). Change them there; keep this page in step.
+(the return a buyer wants, document weights), `app/lib/capstack/purposes.ts` (method weights by what the
+valuation is for), `app/lib/capstack/checkup.ts` (the specific-risk premium) and `app/lib/capstack/suggest.ts`
+(the estimates offered to owners). Change them there; keep this page in step.
 
 **Confidence:** **Sourced** = set from a published benchmark. **Reasoned** = worked out from how the trade's
 costs usually split, not yet checked against data. Nothing here is calibrated on Nigerian sale prices yet: there
@@ -46,7 +47,7 @@ Built the way valuers do in a local currency:
 | less Nigeria's default spread | −5.52% | [Damodaran, Jan 2026](https://pages.stern.nyu.edu/~adamodar/New_Home_Page/datafile/ctryprem.html) (B3) |
 | plus Nigeria's equity risk premium | +12.64% | [Damodaran, Jan 2026](https://pages.stern.nyu.edu/~adamodar/New_Home_Page/datafile/ctryprem.html) (4.23% mature + 8.41% country) |
 | plus small private business premium | +12% | Reasoned: hard to sell, depends on few people; typical build-up range 10–15% |
-| plus specific risk from the answers | 0–10% | 2% per thing pulling the value down |
+| plus specific risk from the check-up | 0–10% | Each point of weakness in the "How you make money" check-up adds 1%, each point of strength takes back 0.5% (`checkup.ts`). Weaknesses that matter most (one customer is half of sales, depends on the owner) count 2 points |
 | **Total** | **~36–46%** | Buyers get their money back in roughly 2–4 years |
 
 Growth is a cautious 10% a year in naira, below inflation, so no real growth is assumed. Earnings are taken after
@@ -55,7 +56,10 @@ share of sales as the comparison method. Method from [SCORE](https://www.score.o
 
 ## 3. Estimates offered to owners
 
-Shown under questions in chapter 02, so owners don't need an accountant. An answer that is exactly our estimate
+Shown under questions in chapter 02, so owners don't need an accountant. Since Dec 2026 owners give last
+month's costs in parts they know (stock bought, rent, wages, everything else); totals, fixed costs, gross and net
+profit and margins are calculated (`docs/question-audit.md`). The "stock bought" estimate is sales × (1 − kept) ×
+(1 − fixed) × 0.8. An answer that is exactly our estimate
 counts as rough: it doesn't raise "how sure we are" like the owner's own figure.
 
 | Trade | Kept (of each ₦1 of sales) | Fixed (share of costs) | Stock held | Confidence |
@@ -74,10 +78,40 @@ counts as rough: it doesn't raise "how sure we are" like the owner's own figure.
 "Kept" is before the owner pays themselves, so it sits above published net margins (which come after a manager's
 pay).
 
+## 4. What the valuation is for: method weights, documents, range
+
+Each method's weight before the blend is normalised. Reasoned, not sourced: to check with an advisor.
+
+| Purpose | Comparison | Income | Assets | Narrowest range | Documents needed | Check-up |
+|---|---|---|---|---|---|---|
+| Just curious | 1 | 0.5 | 0.25 | ±20% | none | light (5) |
+| Loan | 1 | 0.75 | 0.75 | ±12% | audited, management | standard (9) |
+| Investor or partner | 1 | 1 | 0.25 | ±12% | audited, management | full (14) |
+| Selling | 1 | 0.5 | 0.25 | ±12% | all five | full (14) |
+| Legal matter | 1 | 0.75 | 0.5 | ±12% | all five | full (14) |
+| Something else | 1 | 0.5 | 0.25 | ±20% | none | light (5) |
+
+Why: a lender looks at what stands behind the loan and what the business earns to repay it; an investor buys a
+share of future earnings; a legal value has to hold up, so no method dominates.
+
+Purpose figures in the report:
+- **Loan:** safe monthly repayment = (what's left a month − current loan repayments) ÷ 1.5 (a third kept back for
+  the owner and slow months; lenders typically want cover of 1.25–1.5×). Security = equipment × 60% + stock × 50%
+  (what they'd fetch in a hurry), for what the owner offers.
+- **Investor:** a share's value = range × share; what their offer implies before their money = amount ÷ share − amount.
+- **Selling:** asking price = the middle × 1.1, never above the top of the range; don't go below the bottom.
+- **Legal:** each owner's part = range × their share, as of the date chosen. A certified valuer may need to sign off.
+
+**Documents and how sure we are** (points out of 100): audited accounts 9, management accounts 6 (3 if drafted by
+Capstack from the owner's answers), trial balance 3, general ledger 2, chart of accounts 1; bank statements, POS
+slips, receipts and other proof 1 each, up to 3. These replaced bank statements (15) as the main proof in Dec 2026,
+on a financial advisor's advice.
+
 ## What would make these better
 
 1. **Closed deals from Nigerian brokers**: the only way to calibrate the multiples to what buyers here actually pay.
 2. **Stears Valuation Benchmarks** for African private companies by revenue band
    ([paywalled](https://stears-business-prod-bzozxh67t-stears-team.vercel.app/premium/article/stears-valuation-benchmarks-2024-african-private-markets-by-revenue-band)).
 3. **Moniepoint / SMEDAN data by sector** for Nigerian margins, to replace the reasoned rows above.
-4. **Capstack's own files**: once owners add bank statements, their real margins and fixed shares can tune section 3.
+4. **Capstack's own files**: once owners add their accounts, their real margins and fixed shares can tune section 3.
+5. **An advisor's review of section 4**: the purpose weights, the repayment cover and the security haircuts.

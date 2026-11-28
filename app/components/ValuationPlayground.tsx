@@ -291,7 +291,7 @@ export default function ValuationPlayground() {
 
             {r.ok && tab === "report" && (
               <>
-                <ResultRow title="What the full valuation adds" value="" detail="Your real sales and costs from bank statements, so the range narrows" />
+                <ResultRow title="What the full valuation adds" value="" detail="Your real sales and costs, backed by your accounts, so the range narrows" />
                 <ResultRow title="Debts and assets" value="" detail="Loans netted out; equipment, stock and property counted" />
                 <ResultRow title="Three methods, not one" value="" detail="Market, earnings over time and assets, blended by how sure we are" />
                 <ResultRow title="Your business model" value="" detail="Customers, suppliers and risks that move the multiple" />

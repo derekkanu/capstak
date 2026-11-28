@@ -85,7 +85,7 @@ export default function HeroStage() {
               <div className="mt-3 h-1.5 rounded-full bg-cream/15">
                 <div className="h-full w-[58%] rounded-full bg-lime" />
               </div>
-              <p className="mt-3 text-[13px] leading-[1.5] text-cream/65">Add three months of bank statements to raise it to about 76%.</p>
+              <p className="mt-3 text-[13px] leading-[1.5] text-cream/65">Add your management accounts to raise it to about 76%.</p>
             </div>
           </div>
 

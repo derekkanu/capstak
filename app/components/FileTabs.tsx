@@ -52,12 +52,12 @@ const TABS: Tab[] = [
   },
   {
     key: "receipts",
-    label: "Receipts",
+    label: "Accounts",
     colour: "#e8e7df",
     ink: "#042e1b",
-    title: <>Add your receipts. <em>Firm up your value</em></>,
-    body: "POS slips, bank statements, a photo of your sales book. Optional, and each one makes your value harder to argue with.",
-    asks: ["Three months of bank statements", "POS or transfer summaries", "A list of equipment and stock"],
+    title: <>Add your accounts. <em>Firm up your value</em></>,
+    body: "Audited or management accounts, a trial balance, the ledger. Which ones depends on what the valuation is for. No accountant? We draft simple management accounts from your answers.",
+    asks: ["Audited and management accounts", "A trial balance and the general ledger", "The chart of accounts"],
     gets: "More certainty, and a tighter range.",
     soon: true,
   },
@@ -113,7 +113,7 @@ export default function FileTabs() {
               <div className="relative rounded-[4px] bg-white p-6 shadow-[0_12px_26px_-18px_rgba(0,0,0,0.45)]">
                 <p className="tab-label text-ink/45">Okafor Woodworks · estimated value</p>
                 <p className="num mt-3 font-mono text-[30px] font-medium tracking-[-0.03em] text-green md:text-[34px]">₦24M – ₦35M</p>
-                <p className="mt-1 text-[13px] text-ink/50">Confidence: good · bank statements on file</p>
+                <p className="mt-1 text-[13px] text-ink/50">Confidence: good · audited accounts on file</p>
                 <ul className="mt-5 flex flex-col gap-2.5 border-t border-ink/10 pt-4 text-[14px]">
                   {[
                     // Okafor through the same method as the calculator: ₦890k left a month × 2.4 for makers = ₦25.6M

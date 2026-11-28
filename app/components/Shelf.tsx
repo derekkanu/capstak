@@ -21,7 +21,7 @@ const STEPS: Book[] = [
   {
     n: "02",
     title: <>Add your sales and costs</>,
-    body: "In your own time. Rough guesses are fine, and you can skip anything and come back. Got bank statements or POS slips? Add them and the result gets sharper.",
+    body: "In your own time. Rough guesses are fine, and you can skip anything and come back. Have accounts from an accountant? Add them and the result gets sharper. No accountant? We draft simple ones from your answers.",
     bg: "#93b99b",
     fg: "#042e1b",
     h: 372,
