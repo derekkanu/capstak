@@ -3,10 +3,10 @@
 import Link from "next/link";
 import AppHeader from "../components/product/AppHeader";
 import { Arrowhead, Lock, SarahAvatar, Tick } from "../components/product/Bits";
-import BusinessChart, { ChartLegend } from "../components/product/BusinessChart";
+import BusinessChart from "../components/product/BusinessChart";
 import ValuationTabs from "../components/product/ValuationTabs";
 import { openSarah } from "../components/product/SarahPanel";
-import { confidenceLabel, valuate } from "../lib/capstack/engine";
+import { confidenceIsGood, confidenceLabel, valuate } from "../lib/capstack/engine";
 import { explainNumbers, explainValue } from "../lib/capstack/explain";
 import { nairaRange } from "../lib/capstack/format";
 import { longDate, ruleFor, today } from "../lib/capstack/purposes";
@@ -68,7 +68,7 @@ function Desk({ file }: { file: Desk }) {
             <span className="mt-6 text-[14px] text-[#5d6a61]">{v.stage === "full" ? "What it's worth today" : "A first look at what it's worth"}</span>
             <p className="m-0 whitespace-nowrap text-[clamp(40px,4.2vw,68px)] font-light leading-none tracking-[-0.05em]">{nairaRange(v.low, v.high)}</p>
             <span className="text-[14px] text-[#5d6a61]">
-              How sure we are: <span className="font-medium text-ink">{confidenceLabel(v.confidence).toLowerCase()}</span>
+              How sure we are: <span className={`font-medium ${confidenceIsGood(v.confidence) ? "text-[#1a6b33]" : "text-ink"}`}>{confidenceLabel(v.confidence).toLowerCase()}</span>
               {v.stage === "first-look" ? ", for now" : ` · ${v.confidence}%`}
             </span>
             <p className="m-0 mt-1 max-w-[42ch] text-[14px] leading-[1.55] text-[#3d4a42]">{explainValue(file)}</p>
@@ -81,7 +81,6 @@ function Desk({ file }: { file: Desk }) {
           <h2 id="chart-title" className="m-0 text-[24px] font-normal tracking-[-0.02em]">
             Your business in numbers
           </h2>
-          {file.numbers && <ChartLegend />}
         </div>
         {file.numbers ? (
           <>

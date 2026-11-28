@@ -299,6 +299,9 @@ export const DOC_NAMES: Record<AccountsKind, { label: string; add: string }> = {
   chart: { label: "Chart of accounts", add: "Add the chart of accounts" },
 };
 
+/** "good" or "high": the level is shown in green */
+export const confidenceIsGood = (score: number) => score >= 60;
+
 export function confidenceLabel(score: number) {
   if (score < 35) return "Low";
   if (score < 60) return "Medium";

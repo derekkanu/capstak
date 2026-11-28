@@ -19,7 +19,7 @@ import {
 } from "../../../components/product/AnswerInputs";
 import { Arrowhead, SarahAvatar } from "../../../components/product/Bits";
 import { openSarah } from "../../../components/product/SarahPanel";
-import { confidenceLabel, costsFromParts, valuate } from "../../../lib/capstack/engine";
+import { confidenceIsGood, confidenceLabel, costsFromParts, valuate } from "../../../lib/capstack/engine";
 import { naira, nairaRange } from "../../../lib/capstack/format";
 import { ruleFor, today } from "../../../lib/capstack/purposes";
 import { CHAPTERS, forBusiness, questionsFor, salesBandOf, VALUATION_QUESTIONS, type ChapterKey, type Question } from "../../../lib/capstack/questions";
@@ -352,7 +352,7 @@ function Finished({ chapterKey, file }: { chapterKey: ChapterKey; file: Desk }) 
           <div className="flex flex-col items-center gap-2">
             <p className="m-0 text-[clamp(52px,7vw,84px)] font-light leading-none tracking-[-0.05em]">{nairaRange(v.low, v.high)}</p>
             <span className="text-[14px] text-[#5d6a61]">
-              How sure we are: <span className="font-medium text-ink">{confidenceLabel(v.confidence).toLowerCase()}</span>
+              How sure we are: <span className={`font-medium ${confidenceIsGood(v.confidence) ? "text-[#1a6b33]" : "text-ink"}`}>{confidenceLabel(v.confidence).toLowerCase()}</span>
             </span>
           </div>
         )}

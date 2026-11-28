@@ -3,11 +3,11 @@
 import Link from "next/link";
 import AppHeader from "../../components/product/AppHeader";
 import { Arrowhead, Lock, SarahAvatar } from "../../components/product/Bits";
-import BusinessChart, { ChartLegend } from "../../components/product/BusinessChart";
+import BusinessChart from "../../components/product/BusinessChart";
 import SarahsReport from "../../components/product/SarahsReport";
 import ValuationTabs from "../../components/product/ValuationTabs";
 import { checkup } from "../../lib/capstack/checkup";
-import { boosts, confidenceLabel, DOC_NAMES, forPurpose, missingDocs, sectorOf, valuate, type PurposeView } from "../../lib/capstack/engine";
+import { boosts, confidenceIsGood, confidenceLabel, DOC_NAMES, forPurpose, missingDocs, sectorOf, valuate, type PurposeView } from "../../lib/capstack/engine";
 import { naira, nairaRange } from "../../lib/capstack/format";
 import { longDate, ruleFor } from "../../lib/capstack/purposes";
 import { modelFor, showAnswer, VALUATION_QUESTIONS } from "../../lib/capstack/questions";
@@ -26,7 +26,7 @@ export default function ReportPage() {
     <>
       <div className="bg-[#ecebe2] px-5 md:px-16 print:bg-transparent">
         <AppHeader file={file} />
-        <ValuationTabs file={file} />
+        <ValuationTabs file={file} flush />
       </div>
       {ready ? (
         <Report file={file} />
@@ -89,7 +89,7 @@ function Report({ file }: { file: Desk }) {
   return (
     <article className="pb-20">
       {/* the answer */}
-      <section className="bg-[#ecebe2] px-5 pb-14 md:px-16 print:bg-transparent">
+      <section className="bg-[#ecebe2] px-5 pt-8 pb-14 md:px-16 print:bg-transparent">
         <div className="flex flex-wrap items-end justify-between gap-x-16 gap-y-8">
           <div className="flex flex-[1_1_520px] flex-col gap-4">
             <span className="text-[14px] text-[#5d6a61]">
@@ -112,7 +112,7 @@ function Report({ file }: { file: Desk }) {
           <div className="flex flex-[1_1_300px] flex-col gap-3">
             <div className="flex items-baseline justify-between">
               <span className="text-[14px] text-[#5d6a61]">How sure we are</span>
-              <span className="text-[18px] font-medium">
+              <span className={`text-[18px] font-medium ${confidenceIsGood(v.confidence) ? "text-[#1a6b33]" : ""}`}>
                 {confidenceLabel(v.confidence)} · {v.confidence}%
               </span>
             </div>
@@ -193,7 +193,6 @@ function Report({ file }: { file: Desk }) {
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="m-0 text-[28px] font-normal tracking-[-0.02em]">Your business in numbers</h2>
-            <ChartLegend />
           </div>
           <BusinessChart numbers={n} />
           <p className="m-0 text-[14px] leading-[1.55] text-[#5d6a61]">

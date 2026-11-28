@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { ruleFor } from "../../lib/capstack/purposes";
-import { openValuation } from "../../lib/capstack/store";
+import { openValuation, removeValuation } from "../../lib/capstack/store";
 import type { Desk } from "../../lib/capstack/types";
 
 /* The owner's valuations as file tabs along the top of the desk, the same folder tab as the pricing cards: one tab
-   per valuation (what it's for, and the date it's as of), the open one in ink, and a last tab to start a new one.
+   per valuation, named by what it's for, the open one in ink, and a last tab to start a new one. Dates stay out of
+   the tabs: each page shows the open valuation's "as of" date beside its heading.
    The business facts underneath are shared, so switching only changes what the valuation is for. */
 
 /** a folder tab: rounded shoulders on top, the foot running on below the edge */
@@ -26,9 +27,8 @@ function TabShape({ fill, dashed }: { fill: string; dashed?: boolean }) {
   );
 }
 
-const shortDay = (ymd: string) => new Date(`${ymd}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-
-export default function ValuationTabs({ file }: { file: Desk }) {
+/** `flush`: the page below starts right at the tabs (the report), instead of after a gap */
+export default function ValuationTabs({ file, flush = false }: { file: Desk; flush?: boolean }) {
   const row = useRef<HTMLElement>(null);
   const openId = file.valuation?.id;
   // on a phone the row scrolls sideways: keep the open tab in view
@@ -47,31 +47,53 @@ export default function ValuationTabs({ file }: { file: Desk }) {
   });
 
   return (
-    <nav ref={row} aria-label="Your valuations" className="relative -mx-5 mb-8 overflow-x-auto px-5 [scrollbar-width:none] md:-mx-16 md:px-16 print:hidden [&::-webkit-scrollbar]:hidden">
-      <div className="flex min-w-max items-end border-b-2 border-ink pl-2">
+    <nav ref={row} aria-label="Your valuations" className={`relative -mx-5 ${flush ? "" : "mb-8"} overflow-x-auto px-5 [scrollbar-width:none] md:-mx-16 md:px-16 print:hidden [&::-webkit-scrollbar]:hidden`}>
+      {/* the line runs only where there's no tab (a short lead-in, then on after the last one), so it never crosses a
+          tab: the open tab and the ones behind it all stand on it cleanly */}
+      <div className="flex min-w-max items-end">
+        <span aria-hidden className="w-2 shrink-0 border-b border-ink/35" />
         {file.valuations.map((v, i) => {
           const on = v.id === file.valuation?.id;
           return (
-            <button
+            <div
               key={v.id}
-              type="button"
-              onClick={() => openValuation(v.id)}
-              aria-current={on ? "true" : undefined}
-              className={`relative -mr-3 flex h-12 w-[164px] flex-col items-center justify-center px-6 text-center transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${on ? "z-10" : "translate-y-1 hover:translate-y-0"}`}
+              className={`relative -mr-3 w-[164px] transition-[height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${on ? "z-10 h-10" : "z-[2] h-9 hover:h-10"}`}
             >
-              <TabShape fill={on ? "var(--ink)" : "#d7d9cd"} />
-              <span className={`relative text-[13px] font-semibold leading-tight ${on ? "text-cream" : "text-ink"}`}>{labels[i]}</span>
-              <span className={`relative text-[11px] leading-tight ${on ? "text-lime" : "text-[#5d6a61]"}`}>as of {shortDay(v.asOf)}</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => openValuation(v.id)}
+                aria-current={on ? "true" : undefined}
+                className="relative flex h-full w-full items-center justify-center px-7 text-center"
+              >
+                <TabShape fill={on ? "var(--ink)" : "#d7d9cd"} />
+                <span className={`relative text-[13px] font-semibold leading-tight ${on ? "text-cream" : "text-ink"}`}>{labels[i]}</span>
+              </button>
+              {/* the open valuation can be removed from its own tab (never the last one): its own answers go, the
+                  business facts and documents stay */}
+              {on && file.valuations.length > 1 && (
+                <button
+                  type="button"
+                  aria-label={`Remove the ${labels[i]} valuation`}
+                  onClick={() => {
+                    if (window.confirm(`Remove the "${labels[i]}" valuation? Its own answers go; your business facts and documents stay.`)) removeValuation(v.id);
+                  }}
+                  className="absolute top-1/2 right-6 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-[15px] leading-none text-cream/55 hover:bg-cream/10 hover:text-cream"
+                >
+                  ×
+                </button>
+              )}
+            </div>
           );
         })}
         <Link
           href="/app/new"
-          className="relative ml-1 flex h-12 w-[164px] translate-y-1 items-center justify-center px-6 text-[13px] font-medium text-[#3d4a42] no-underline transition-transform hover:translate-y-0 hover:text-ink"
+          // behind the tabs, so its dashed edge tucks under the last one instead of drawing across it
+          className="relative z-[1] ml-1 flex h-9 w-[164px] items-center justify-center px-6 text-[13px] font-medium text-[#3d4a42] no-underline transition-[height] duration-300 hover:h-10 hover:text-ink"
         >
           <TabShape fill="transparent" dashed />
           <span className="relative">+ New valuation</span>
         </Link>
+        <span aria-hidden className="min-w-4 flex-1 border-b border-ink/35" />
       </div>
     </nav>
   );
