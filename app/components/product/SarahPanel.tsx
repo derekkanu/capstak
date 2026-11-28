@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { greeting, sarahReply, SUGGESTIONS, type Reply } from "../../lib/capstack/chat";
-import type { OwnerFile } from "../../lib/capstack/types";
+import type { Desk } from "../../lib/capstack/types";
 import { Arrowhead, SarahAvatar } from "./Bits";
 
 /* Sarah, on every page: a round button in the corner opens her chat in a side panel. She opens with the owner's
@@ -33,7 +33,7 @@ function useOpen() {
 
 type Message = { from: "sarah" | "owner"; reply: Reply };
 
-export default function SarahPanel({ file, button = true }: { file: OwnerFile; button?: boolean }) {
+export default function SarahPanel({ file, button = true }: { file: Desk; button?: boolean }) {
   const isOpen = useOpen();
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");

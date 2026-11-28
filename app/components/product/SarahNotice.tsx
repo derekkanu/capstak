@@ -4,12 +4,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { insightsFor } from "../../lib/capstack/insights";
 import { updateFile } from "../../lib/capstack/store";
-import type { OwnerFile } from "../../lib/capstack/types";
+import type { Desk } from "../../lib/capstack/types";
 import { SarahAvatar } from "./Bits";
 
 /** The notification bar: when Sarah has found something new about the business, a slim bar says so on every page,
  *  until the owner opens Sarah's report or dismisses it. */
-export default function SarahNotice({ file }: { file: OwnerFile }) {
+export default function SarahNotice({ file }: { file: Desk }) {
   const path = usePathname();
   const seen = new Set(file.seenInsights ?? []);
   const fresh = insightsFor(file).filter((i) => !seen.has(i.id));

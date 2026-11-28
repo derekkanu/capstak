@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { SarahAvatar, Wordmark } from "../components/product/Bits";
 import { PURPOSES } from "../lib/capstack/sarah";
-import { forgetFile, hasFile, normaliseEmail, signIn, updateFile, useOwnerFile } from "../lib/capstack/store";
+import { forgetFile, hasFile, normaliseEmail, signIn, startValuation, useOwnerFile } from "../lib/capstack/store";
 import type { Purpose } from "../lib/capstack/types";
 
 /* Sign up or log in: first name and email, a 6-digit code, then (first time only) Sarah asks why they came.
@@ -137,7 +137,7 @@ export default function StartPage() {
           <PurposeStep
             name={file.name}
             onPick={(p) => {
-              updateFile((f) => ({ ...f, purpose: p }));
+              startValuation(p);
               router.push("/app");
             }}
           />
@@ -222,7 +222,7 @@ function PurposeStep({ name, onPick }: { name: string; onPick: (p: Purpose) => v
       <h1 className="display m-0 text-[34px] leading-[1.1] text-ink md:text-[40px]">
         Hi {name}, I&rsquo;m Sarah. What brings you to Capstack?
       </h1>
-      <p className="m-0 text-[15px] leading-[1.55] text-[#3d4a42]">I&rsquo;ll set up your file around it. You can change this later.</p>
+      <p className="m-0 text-[15px] leading-[1.55] text-[#3d4a42]">What it&rsquo;s for sets the questions I ask and the documents you&rsquo;ll need. Need a valuation for another reason later? You can start one any time.</p>
       <div className="flex flex-col gap-2.5">
         {PURPOSES.map((p) => (
           <button

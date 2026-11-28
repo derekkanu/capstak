@@ -4,13 +4,15 @@ import Link from "next/link";
 import AppHeader from "../components/product/AppHeader";
 import { Arrowhead, Lock, SarahAvatar, Tick } from "../components/product/Bits";
 import BusinessChart, { ChartLegend } from "../components/product/BusinessChart";
+import ValuationTabs from "../components/product/ValuationTabs";
 import { openSarah } from "../components/product/SarahPanel";
 import { confidenceLabel, valuate } from "../lib/capstack/engine";
 import { explainNumbers, explainValue } from "../lib/capstack/explain";
 import { nairaRange } from "../lib/capstack/format";
+import { longDate, ruleFor, today } from "../lib/capstack/purposes";
 import { chapters, nextStep, shortDate, welcomeLine, type Chapter } from "../lib/capstack/sarah";
 import { useOwnerFile } from "../lib/capstack/store";
-import type { OwnerFile } from "../lib/capstack/types";
+import type { Desk } from "../lib/capstack/types";
 
 /* The owner's desk. Each part says one thing:
    - the top band: who you are and (once there's something to show) what it's worth and your numbers
@@ -24,6 +26,7 @@ export default function Dashboard() {
     <>
       <div className="bg-[#ecebe2] px-5 pb-14 md:px-16">
         <AppHeader file={file} />
+        <ValuationTabs file={file} />
         {file.basics ? <Desk file={file} /> : <Welcome file={file} />}
       </div>
       <FileList file={file} />
@@ -31,7 +34,7 @@ export default function Dashboard() {
   );
 }
 
-function Welcome({ file }: { file: OwnerFile }) {
+function Welcome({ file }: { file: Desk }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-16 gap-y-10">
       <div className="flex flex-[1_1_420px] flex-col gap-4">
@@ -45,7 +48,7 @@ function Welcome({ file }: { file: OwnerFile }) {
   );
 }
 
-function Desk({ file }: { file: OwnerFile }) {
+function Desk({ file }: { file: Desk }) {
   const v = valuate(file);
   const b = file.basics!;
   return (
@@ -55,8 +58,10 @@ function Desk({ file }: { file: OwnerFile }) {
           <h1 id="value-title" className="display m-0 text-[clamp(34px,3vw,44px)] font-normal leading-[1.08]">
             {b.businessName}
           </h1>
-          {/* the small line says what the page shows: where things stand from the answers so far */}
-          <span className="text-[15px] text-[#5d6a61]">So far, from what you&rsquo;ve told us</span>
+          {/* the small line says what the page shows: what this valuation is for, and where it stands */}
+          <span className="text-[15px] text-[#5d6a61]">
+            {ruleFor(file.purpose).label} · as of {longDate(file.valuation?.asOf ?? today())}
+          </span>
         </div>
         {v.stage !== "none" && (
           <>
@@ -98,7 +103,7 @@ function Desk({ file }: { file: OwnerFile }) {
   );
 }
 
-function SarahCard({ file }: { file: OwnerFile }) {
+function SarahCard({ file }: { file: Desk }) {
   const step = nextStep(file);
   return (
     <section
@@ -128,8 +133,9 @@ function SarahCard({ file }: { file: OwnerFile }) {
   );
 }
 
-function FileList({ file }: { file: OwnerFile }) {
+function FileList({ file }: { file: Desk }) {
   const list = chapters(file);
+  const steps = list.filter((c) => c.key !== "report").length;
   const done = list.filter((c) => c.key !== "report" && c.status === "done").length;
   const next = nextStep(file).key;
   return (
@@ -139,13 +145,13 @@ function FileList({ file }: { file: OwnerFile }) {
           Your file
         </h2>
         <span className="text-[14px] text-[#5d6a61]">
-          {done === 3 ? "All done. Update anything that changes." : done ? `${done} of 3 done` : "Any order. Everything saves as you go."}
+          {done === steps ? "All done. Update anything that changes." : done ? `${done} of ${steps} done` : "Any order. Everything saves as you go."}
         </span>
       </div>
       <ul className="m-0 list-none border-b border-[#e3e4dc] p-0">
         {list.map((c) => (
           <li key={c.key} className="border-t border-[#e3e4dc]">
-            <Row c={c} isNext={c.key === next || ((next === "bank" || next === "refresh") && c.key === "numbers")} />
+            <Row c={c} isNext={c.key === next || ((next === "docs" || next === "refresh") && c.key === "numbers")} />
           </li>
         ))}
       </ul>

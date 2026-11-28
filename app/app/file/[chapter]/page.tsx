@@ -4,23 +4,29 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  CheckAnswer,
   ChoiceAnswer,
+  DateAnswer,
   MoneyField,
   MonthsAnswer,
   MultiAnswer,
   NumberAnswer,
+  PartiesAnswer,
+  PercentAnswer,
   TextAnswer,
   UploadAnswer,
+  type Check,
 } from "../../../components/product/AnswerInputs";
 import { Arrowhead, SarahAvatar } from "../../../components/product/Bits";
 import { openSarah } from "../../../components/product/SarahPanel";
-import { confidenceLabel, valuate } from "../../../lib/capstack/engine";
+import { confidenceLabel, costsFromParts, valuate } from "../../../lib/capstack/engine";
 import { naira, nairaRange } from "../../../lib/capstack/format";
-import { CHAPTERS, forBusiness, type ChapterKey, type Question } from "../../../lib/capstack/questions";
+import { ruleFor, today } from "../../../lib/capstack/purposes";
+import { CHAPTERS, forBusiness, questionsFor, salesBandOf, VALUATION_QUESTIONS, type ChapterKey, type Question } from "../../../lib/capstack/questions";
 import { audience } from "../../../lib/capstack/sarah";
 import { suggestFor } from "../../../lib/capstack/suggest";
-import { shareFigures, updateFile, useOwnerFile } from "../../../lib/capstack/store";
-import type { Basics, Model, Numbers, OwnerFile } from "../../../lib/capstack/types";
+import { shareFigures, updateFile, updateValuation, useOwnerFile } from "../../../lib/capstack/store";
+import type { Basics, Desk, Model, Numbers, OwnerFile, Party } from "../../../lib/capstack/types";
 
 /* One chapter, full screen: one question at a time, Sarah reacting as you go, Back to change an answer, and
    "What do you mean?" under every question. Basics and numbers are saved when the chapter ends; the
@@ -28,9 +34,16 @@ import type { Basics, Model, Numbers, OwnerFile } from "../../../lib/capstack/ty
 
 type Answers = Record<string, unknown>;
 
-function startingAnswers(key: ChapterKey, f: OwnerFile): Answers {
+function startingAnswers(key: ChapterKey, f: Desk): Answers {
   if (key === "basics") return { ...(f.basics ?? {}) };
-  if (key === "numbers") return f.numbers ? { ...f.numbers } : { months: Array(6).fill(undefined) };
+  if (key === "numbers") {
+    if (!f.numbers) return { months: Array(6).fill(undefined) };
+    const n = f.numbers;
+    // the check counts as done only if the costs were given in parts (files from before Dec 2026 weren't)
+    const check: Check | undefined = typeof n.ownLeft === "number" ? { how: "theirs", ownLeft: n.ownLeft } : typeof n.stockBought === "number" ? { how: "ours" } : undefined;
+    return { ...n, check };
+  }
+  if (key === "valuation") return { asOf: f.valuation?.asOf ?? today(), ...(f.valuation?.answers ?? {}) };
   return { ...f.model };
 }
 
@@ -40,7 +53,10 @@ function answered(q: Question, a: unknown) {
   if (q.kind === "multi") return Array.isArray(a) && a.length > 0;
   if (q.kind === "text") return typeof a === "string" && a.trim().length > 0;
   if (q.kind === "number") return typeof a === "number" && a > 0;
+  if (q.kind === "percent") return typeof a === "number" && a > 0 && a <= 100;
   if (q.kind === "money") return typeof a === "number";
+  if (q.kind === "parties") return Array.isArray(a) && (a as Party[]).some((p) => p.name.trim() && p.share > 0);
+  if (q.kind === "confirm") return !!a && typeof a === "object" && "how" in a;
   return a !== undefined && a !== null && a !== "";
 }
 
@@ -75,8 +91,16 @@ export default function ChapterPage() {
   if (!file) return null;
   if (finished) return <Finished chapterKey={key} file={file} />;
 
-  const qs = chapter.questions;
-  const q = forBusiness(qs[i], file.basics);
+  // Sarah never asks what she can work out from earlier answers
+  const qs = questionsFor(key, file.purpose).filter((x) => !x.skip?.({ numbers: file.numbers, answers: current }));
+  if (!qs.length)
+    return (
+      <main className="flex min-h-svh flex-col items-center justify-center gap-4 bg-cream-soft px-5 text-center">
+        <p className="m-0 max-w-[40ch] text-[18px]">This valuation doesn&rsquo;t need any extra questions.</p>
+        <Link href="/app">Back to your desk</Link>
+      </main>
+    );
+  const q = forBusiness(qs[Math.min(i, qs.length - 1)], file.basics);
   const value = current[q.id];
   const ok = answered(q, value);
   // where earlier answers can work this one out, offer it: owners shouldn't need an accountant to answer
@@ -85,9 +109,11 @@ export default function ChapterPage() {
   const set = (v: unknown) => {
     const next = { ...current, [q.id]: v };
     setAnswers(next);
-    // the business-model answers save as they're given
+    // the business-model answers and this valuation's own answers save as they're given
     if (key === "model")
       updateFile((f) => ({ ...f, model: { ...f.model, [q.id]: v } as Model, chapterUpdatedAt: { ...f.chapterUpdatedAt, model: new Date().toISOString() } }));
+    if (key === "valuation")
+      updateValuation((x) => ({ ...x, asOf: q.id === "asOf" && typeof v === "string" && v ? v : x.asOf, answers: { ...x.answers, [q.id]: v } }));
   };
 
   function next(given: Answers = current) {
@@ -103,10 +129,21 @@ export default function ChapterPage() {
     if (key === "basics") updateFile((f) => ({ ...f, basics: given as unknown as Basics, chapterUpdatedAt: stamp(f) }));
     if (key === "numbers") {
       const n = given as Record<string, unknown>;
+      const months = (n.months as number[]).map(Number);
+      const check = n.check as Check | undefined;
+      const parts = {
+        months,
+        stockBought: Number(n.stockBought ?? 0),
+        rent: Number(n.rent ?? 0),
+        wages: Number(n.wages ?? 0),
+        otherCosts: Number(n.otherCosts ?? 0),
+        ownLeft: check?.how === "theirs" ? check.ownLeft : undefined,
+      };
       const numbers: Numbers = {
-        months: (n.months as number[]).map(Number),
-        lastMonthCosts: Number(n.lastMonthCosts ?? 0),
-        fixedCosts: Number(n.fixedCosts ?? 0),
+        ...parts,
+        takeHome: typeof n.takeHome === "number" ? n.takeHome : undefined,
+        // calculated, never asked: what went out, and the part that stays the same in a slow month
+        ...costsFromParts(parts),
         lastYearSales: typeof n.lastYearSales === "number" && n.lastYearSales > 0 ? n.lastYearSales : null,
         equipment: Number(n.equipment ?? 0),
         stock: Number(n.stock ?? 0),
@@ -114,13 +151,15 @@ export default function ChapterPage() {
         owed: Number(n.owed ?? 0),
         records: (n.records as Numbers["records"]) ?? "some",
         // an answer that is exactly the estimate we offered counts as ours, not the owner's
-        estimated: ["lastMonthCosts", "fixedCosts", "lastYearSales", "stock"].filter((id) => {
+        estimated: ["stockBought", "lastYearSales", "stock"].filter((id) => {
           const s = suggestFor(id, { basics: file?.basics ?? null, answers: given });
           return s !== null && given[id] === s.value;
         }),
       };
-      updateFile((f) => ({ ...f, numbers, chapterUpdatedAt: stamp(f) }));
+      // the rough monthly sales from chapter 01 follow the real months from now on
+      updateFile((f) => ({ ...f, numbers, basics: f.basics ? { ...f.basics, salesBand: salesBandOf(months) } : f.basics, chapterUpdatedAt: stamp(f) }));
     }
+    if (key === "valuation") updateFile((f) => ({ ...f, chapterUpdatedAt: stamp(f) }));
     setFinished(true);
     shareFigures();
   }
@@ -162,6 +201,10 @@ export default function ChapterPage() {
         <div ref={answerBox}>
           {q.kind === "text" && <TextAnswer q={q} value={(value as string) ?? ""} onChange={set} onEnter={() => next()} />}
           {q.kind === "number" && <NumberAnswer q={q} value={value as number | undefined} onChange={set} onEnter={() => next()} />}
+          {q.kind === "percent" && <PercentAnswer q={q} value={value as number | undefined} onChange={set} onEnter={() => next()} />}
+          {q.kind === "date" && <DateAnswer q={q} value={value as string | undefined} onChange={set} onEnter={() => next()} />}
+          {q.kind === "parties" && <PartiesAnswer value={value as Party[] | undefined} onChange={set} />}
+          {q.kind === "confirm" && <CheckAnswer answers={current} value={value as Check | undefined} onChange={set} />}
           {q.kind === "money" && (
             <div className="flex flex-col gap-3">
               <MoneyField autoFocus value={value as number | undefined} onChange={set} onEnter={() => next()} label={q.prompt} placeholder={q.placeholder} />
@@ -259,14 +302,15 @@ function answeredStrict(q: Question, a: unknown) {
   return answered({ ...q, optional: false }, a);
 }
 
-function openingLine(key: ChapterKey, f: OwnerFile) {
+function openingLine(key: ChapterKey, f: Desk) {
   const who = audience(f.purpose);
   if (key === "basics") return `Two minutes. These are the basics ${who} asks first.`;
-  if (key === "numbers") return "Rough guesses are fine. You can change any of this later.";
-  return `These show ${who} how steady the business is. Each answer can move your value.`;
+  if (key === "numbers") return "Only things you know: what came in and what you paid. I'll work out the rest and show you.";
+  if (key === "valuation") return `Only what this valuation needs. ${ruleFor(f.purpose).emphasis}.`;
+  return `A check-up on how the business makes money. It shows ${who} what makes it worth more, and what holds it back.`;
 }
 
-function Finished({ chapterKey, file }: { chapterKey: ChapterKey; file: OwnerFile }) {
+function Finished({ chapterKey, file }: { chapterKey: ChapterKey; file: Desk }) {
   const v = valuate(file);
   const copy = {
     basics: {
@@ -279,9 +323,21 @@ function Finished({ chapterKey, file }: { chapterKey: ChapterKey; file: OwnerFil
       body: "This is now worked out from what's actually left for you each month, what you own and what you owe.",
       next: { href: "/app/file/model", label: "Next: how you make money" },
     },
-    model: {
+    model:
+      file.purpose && VALUATION_QUESTIONS[file.purpose].length
+        ? {
+            title: "Your check-up is done",
+            body: "One short chapter left: the questions only this valuation needs.",
+            next: { href: "/app/file/valuation", label: "Next: about this valuation" },
+          }
+        : {
+            title: "Your file is complete",
+            body: "Your report is ready: what it's worth, how sure we are, and every reason that moved it.",
+            next: { href: "/app/report", label: "Open your report" },
+          },
+    valuation: {
       title: "Your file is complete",
-      body: "Your report is ready: what it's worth, how sure we are, and every reason that moved it.",
+      body: "Your report is ready: what it's worth, how sure we are, every reason, and what this valuation is for up front.",
       next: { href: "/app/report", label: "Open your report" },
     },
   }[chapterKey];

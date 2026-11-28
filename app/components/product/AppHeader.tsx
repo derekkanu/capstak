@@ -9,7 +9,7 @@ import {
   usePreview,
   type Preview,
 } from "../../lib/capstack/store";
-import type { OwnerFile } from "../../lib/capstack/types";
+import type { Desk } from "../../lib/capstack/types";
 import { Wordmark } from "./Bits";
 import SarahNotice from "./SarahNotice";
 
@@ -28,10 +28,11 @@ const NAV = [
   { href: "/app", label: "Overview" },
   { href: "/app/documents", label: "Documents" },
   { href: "/app/report", label: "Report" },
+  { href: "/app/valuations", label: "Valuations" },
   { href: "/app/faq", label: "FAQ" },
 ];
 
-export default function AppHeader({ file }: { file: OwnerFile }) {
+export default function AppHeader({ file }: { file: Desk }) {
   const path = usePathname();
   const router = useRouter();
   const preview = usePreview();

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { brainMode, SARAH_SYSTEM, think, type Turn } from "../../lib/capstack/brain";
 import { sarahReply } from "../../lib/capstack/chat";
 import { factsFor, insightsFor, simulatedSummary } from "../../lib/capstack/insights";
-import type { OwnerFile } from "../../lib/capstack/types";
+import type { Desk } from "../../lib/capstack/types";
 
 /* Sarah's two jobs on the server:
    - chat: answer the owner. The rules always choose the action button; the brain (when on) words the reply.
@@ -10,8 +10,8 @@ import type { OwnerFile } from "../../lib/capstack/types";
    Until accounts exist the owner's file comes in the request (it lives in their browser). */
 
 type Body =
-  | { task: "chat"; file: OwnerFile; message: string; history?: Turn[] }
-  | { task: "insights"; file: OwnerFile };
+  | { task: "chat"; file: Desk; message: string; history?: Turn[] }
+  | { task: "insights"; file: Desk };
 
 export async function GET() {
   return NextResponse.json({ brain: brainMode() });

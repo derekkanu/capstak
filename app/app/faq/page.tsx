@@ -14,7 +14,15 @@ const ANSWERS = (who: string) => [
   },
   {
     q: "What do you mean by “what's left for you”?",
-    a: "What comes in, minus everything you spend to run the business, before you pay yourself. It's the money a new owner would take home, so it's what buyers pay for.",
+    a: "What comes in, minus everything you spend to run the business, before you pay yourself. It's the money a new owner would take home, so it's what buyers pay for. Accountants call it net profit; you don't need to.",
+  },
+  {
+    q: "Do I need to know words like gross profit or margin?",
+    a: "No. You tell us what you know: what came in, what you paid for stock, rent, wages and other bills, and what you take home. We work out the rest and show it to you in plain words, with what accountants call it if you're curious. If a figure looks wrong, type your own and we'll ask which is right.",
+  },
+  {
+    q: "Why does it ask what the valuation is for?",
+    a: "Because a lender, a buyer, an investor and a court each look for something different. What it's for changes the questions, the documents it needs and what the report puts first. You can have one valuation for each reason; your business facts carry over, so each new one only asks what it needs.",
   },
   {
     q: "Why is it a range and not one figure?",
@@ -34,15 +42,19 @@ const ANSWERS = (who: string) => [
   },
   {
     q: "Which documents should I add?",
-    a: "Start with six months of bank statements: they back up your sales and are the first thing a buyer or lender asks for. POS slips, supplier invoices and a stock list help too. Photos are fine.",
+    a: "Your accounts: audited accounts, management accounts, a trial balance, the general ledger and the chart of accounts. Your accountant will have them. Which ones a valuation needs depends on what it's for: none if you're just curious, audited and management accounts for a loan or an investor, all five to sell or for a legal matter. Bank statements, POS slips and receipts help too.",
+  },
+  {
+    q: "I don't have an accountant. What then?",
+    a: "On the Documents page, I can draft simple management accounts from your answers: your sales, costs and what's left, month by month, and what the business owns and owes. You check them and add them. They count as a document, for less than an accountant's.",
   },
   {
     q: "Who can see my file?",
     a: "Only you, until you choose to share your report.",
   },
   {
-    q: "Is this a formal valuation?",
-    a: "No. It's a careful estimate with every reason written down, good for knowing where you stand and starting a conversation. For a legal or tax valuation, you'd still use a registered valuer, and your report gives them a head start.",
+    q: "Is this a formal valuation? Can I use it for a legal matter?",
+    a: "It's a careful estimate with every reason written down. For a legal matter (a partner dispute, a merger, a buyout, a divorce), start a legal valuation: it values the business as of the date that matters, shows each owner's part and keeps the documents as a trail. A court or an agreement may still need a certified valuer to sign it off, and your report gives them a head start.",
   },
 ];
 

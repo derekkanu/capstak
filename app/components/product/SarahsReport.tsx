@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { insightsFor, simulatedSummary, type Insight } from "../../lib/capstack/insights";
 import { updateFile } from "../../lib/capstack/store";
-import type { OwnerFile } from "../../lib/capstack/types";
+import type { Desk } from "../../lib/capstack/types";
 import { SarahAvatar } from "./Bits";
 
 /* "Sarah's report": what Sarah noticed about the business, kept apart from the value and labelled as AI. A short
@@ -16,7 +16,7 @@ const KIND = {
   tip: { label: "Tip", tone: "bg-[#ecebe2] text-[#3d4a42]" },
 } as const;
 
-export default function SarahsReport({ file }: { file: OwnerFile }) {
+export default function SarahsReport({ file }: { file: Desk }) {
   const rules = insightsFor(file);
   const [ai, setAi] = useState<{ key: string; summary: string; source: string } | null>(null);
   const key = file.updatedAt;
