@@ -86,7 +86,7 @@ export const PURPOSE_RULES: Record<Purpose, PurposeRule> = {
     label: "For a legal matter",
     hint: "A partner dispute, a merger, a buyout or a divorce",
     short: "Legal",
-    audience: "the other side and their advisers",
+    audience: "the other side's lawyer",
     depth: "full",
     required: ALL_ACCOUNTS,
     // a value that holds up: every method counts, none dominates

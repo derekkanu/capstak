@@ -341,7 +341,8 @@ function PurposeSection({ file, view }: { file: Desk; view: PurposeView }) {
     for (const p of view.parties)
       rows.push([`${p.name}, ${p.share}%`, `${naira(p.low)}–${naira(p.high).replace("₦", "")}`, `Most likely ${naira(p.mid)}${p.putIn ? `. Put in ${naira(p.putIn)}` : ""}`]);
     const beyond = file.valuation?.answers.beyondMoney;
-    note = `${typeof beyond === "string" && beyond ? `More than money: ${beyond}. ` : ""}A value that has to hold up in a dispute or an agreement may need a certified valuer to sign it off. This report gives them the date, the working and the documents.`;
+    const past = view.asOf && view.asOf < new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1).toISOString().slice(0, 10);
+    note = `${typeof beyond === "string" && beyond ? `More than money: ${beyond}. ` : ""}${past ? `The figures are your latest six months; for a value on ${longDate(view.asOf)}, your accounts up to that date are what counts, so add them. ` : ""}A value that has to hold up in a dispute or an agreement may need a certified valuer to sign it off. This report gives them the date, the working and the documents.`;
   }
   return (
     <section aria-labelledby="purpose-title" className="px-5 pt-14 md:px-16">

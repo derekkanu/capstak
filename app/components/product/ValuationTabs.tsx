@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import { ruleFor } from "../../lib/capstack/purposes";
 import { openValuation } from "../../lib/capstack/store";
 import type { Desk } from "../../lib/capstack/types";
@@ -28,6 +29,14 @@ function TabShape({ fill, dashed }: { fill: string; dashed?: boolean }) {
 const shortDay = (ymd: string) => new Date(`${ymd}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
 export default function ValuationTabs({ file }: { file: Desk }) {
+  const row = useRef<HTMLElement>(null);
+  const openId = file.valuation?.id;
+  // on a phone the row scrolls sideways: keep the open tab in view
+  useEffect(() => {
+    const nav = row.current;
+    const tab = nav?.querySelector<HTMLElement>("[aria-current]");
+    if (nav && tab) nav.scrollLeft = Math.max(0, tab.offsetLeft - (nav.clientWidth - tab.offsetWidth) / 2);
+  }, [openId]);
   if (!file.valuations.length) return null;
   // two valuations for the same reason are told apart by number
   const seen: Record<string, number> = {};
@@ -38,7 +47,7 @@ export default function ValuationTabs({ file }: { file: Desk }) {
   });
 
   return (
-    <nav aria-label="Your valuations" className="-mx-5 mb-8 overflow-x-auto px-5 md:-mx-16 md:px-16 print:hidden">
+    <nav ref={row} aria-label="Your valuations" className="relative -mx-5 mb-8 overflow-x-auto px-5 [scrollbar-width:none] md:-mx-16 md:px-16 print:hidden [&::-webkit-scrollbar]:hidden">
       <div className="flex min-w-max items-end border-b-2 border-ink pl-2">
         {file.valuations.map((v, i) => {
           const on = v.id === file.valuation?.id;
