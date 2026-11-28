@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { SarahAvatar, Wordmark } from "../components/product/Bits";
 import { PURPOSES } from "../lib/capstack/sarah";
-import { hasFile, normaliseEmail, signIn, updateFile, useOwnerFile } from "../lib/capstack/store";
+import { forgetFile, hasFile, normaliseEmail, signIn, updateFile, useOwnerFile } from "../lib/capstack/store";
 import type { Purpose } from "../lib/capstack/types";
 
 /* Sign up or log in: first name and email, a 6-digit code, then (first time only) Sarah asks why they came.
@@ -17,19 +17,20 @@ export default function StartPage() {
   const router = useRouter();
   const { ready, file } = useOwnerFile();
   const [chosen, setStep] = useState<Step>("details");
-  // signed in but not yet told Sarah why they came: that question is the only step left
-  const step: Step = ready && file && !file.purpose && chosen !== "code" ? "purpose" : chosen;
+  // only a code entered on this visit moves things on: being signed in from before never skips the form, so sign-up
+  // can be gone through again and again while testing
+  const [verifiedNow, setVerifiedNow] = useState(false);
+  // just verified, but not yet told Sarah why they came: that question is the only step left
+  const step: Step = verifiedNow && ready && file && !file.purpose ? "purpose" : chosen;
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [share, setShare] = useState(false);
   const [error, setError] = useState("");
 
-  // signed in (just now, or from an earlier visit): owners who've told Sarah why they came go to their desk;
-  // anyone who hasn't answers that first
+  // just verified: owners who've already told Sarah why they came go straight to their desk
   useEffect(() => {
-    if (!ready || !file || step === "code") return;
-    if (file.purpose) router.replace("/app");
-  }, [ready, file, step, router]);
+    if (verifiedNow && ready && file?.purpose) router.replace("/app");
+  }, [verifiedNow, ready, file, router]);
 
   const returning = email.includes("@") && ready && hasFile(email);
 
@@ -44,6 +45,7 @@ export default function StartPage() {
 
   function verified() {
     signIn(name || "there", email, share);
+    setVerifiedNow(true);
   }
 
   return (
@@ -56,6 +58,14 @@ export default function StartPage() {
       </div>
 
       <div className="mx-auto mt-[12vh] w-full max-w-[440px]">
+        {step === "details" && ready && file && (
+          <p className="m-0 mb-8 rounded-[12px] border border-[#d7d9cd] bg-cream-soft px-4 py-3 text-[14px] leading-[1.5] text-[#3d4a42]">
+            You’re signed in as {file.name} ({file.email}).{" "}
+            <Link href="/app" className="font-medium text-ink underline underline-offset-4">
+              Go to your desk
+            </Link>
+          </p>
+        )}
         {step === "details" && (
           <form onSubmit={sendCode} noValidate className="flex flex-col gap-6">
             <div className="flex flex-col gap-3">
@@ -94,6 +104,11 @@ export default function StartPage() {
                 <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} className="mt-1 h-4 w-4 shrink-0 accent-[#042e1b]" />
                 <span>Help make Capstack better for businesses like mine: use my figures, without my name or business name, to build benchmarks.</span>
               </label>
+            )}
+            {returning && (
+              <button type="button" onClick={() => forgetFile(email)} className="self-start text-[14px] text-[#3d4a42] underline underline-offset-4">
+                Start over with a new, empty file for this email
+              </button>
             )}
             {error && (
               <p role="alert" className="m-0 text-[14px] text-[#a33a12]">

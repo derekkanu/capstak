@@ -74,6 +74,16 @@ export function signIn(name: string, email: string, shareFigures = false) {
   write({ session: key, files: { ...s.files, [key]: file } });
 }
 
+/** Testing: throw away this email's file so signing up with it starts from the very beginning. */
+export function forgetFile(email: string) {
+  const s = read();
+  const key = normaliseEmail(email);
+  const files = { ...s.files };
+  delete files[key];
+  const mine = s.session === key;
+  write({ ...s, files, session: mine ? null : s.session, preview: mine ? undefined : s.preview, stash: mine ? undefined : s.stash });
+}
+
 export function signOut() {
   // leaving a preview puts the real file back first
   if (read().preview && read().preview !== "mine") setPreview("mine");
